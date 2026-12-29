@@ -69,6 +69,7 @@ export interface Despesa {
   valor_total: number; // sempre reconciliado com a soma dos itens
   origem: 'manual' | 'cupom_ia';
   observacoes?: string;
+  foto_comprovante?: string; // imagem JPEG compactada (DataURL) para auditoria
   itens: ItemDespesa[];
   created_at: string;
   updated_at: string;

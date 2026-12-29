@@ -16,7 +16,8 @@ export type TipoRelatorioPdf =
   | 'categorias'
   | 'pessoas'
   | 'adiantamentos'
-  | 'pendentes';
+  | 'pendentes'
+  | 'comprovantes';
 
 const TITULOS_PDF: Record<TipoRelatorioPdf, string> = {
   geral: 'Relatório Geral do Evento',
@@ -24,6 +25,7 @@ const TITULOS_PDF: Record<TipoRelatorioPdf, string> = {
   pessoas: 'Detalhamento por Pessoa',
   adiantamentos: 'Relatório de Adiantamentos',
   pendentes: 'Despesas Pendentes',
+  comprovantes: 'Auditoria de Comprovantes e Notas',
 };
 
 function slugify(texto: string): string {
@@ -539,6 +541,56 @@ export function baixarRelatorioPdf(params: {
         },
       });
       y = getLastY(doc, y) + 6;
+    }
+  } else if (tipo === 'comprovantes') {
+    const comFoto = despesas.filter((d) => Boolean(d.foto_comprovante));
+    if (comFoto.length === 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.text('Nenhum comprovante/foto de nota arquivado neste evento.', 12, y + 4);
+    } else {
+      const alturaPagina = doc.internal.pageSize.getHeight();
+      const larguraUtil = largura - 24;
+      comFoto.forEach((d, idx) => {
+        if (idx > 0) {
+          doc.addPage();
+          y = 16;
+        }
+        const pagador = d.pagador_id ? mapaNome.get(d.pagador_id) ?? '?' : 'A definir';
+        const statusLabel = d.status === 'pendente' ? 'Pendente' : 'Paga';
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.setTextColor(0, 0, 0);
+        doc.text(`${idx + 1}. ${d.estabelecimento} — ${formatarBRL(d.valor_total)}`, 12, y);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.text(
+          `${formatarDataBR(d.data_despesa)}  ·  ${d.status === 'pendente' ? 'Resp.' : 'Pago por'}: ${pagador}  ·  ${statusLabel}  ·  ${d.forma_pagamento}`,
+          12,
+          y + 4.5
+        );
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.3);
+        doc.line(12, y + 6.5, largura - 12, y + 6.5);
+
+        const maxAlturaImg = alturaPagina - (y + 10) - 16;
+        try {
+          const props = doc.getImageProperties(d.foto_comprovante!);
+          const ratio = props.width && props.height ? props.width / props.height : 0.75;
+          let imgW = larguraUtil;
+          let imgH = imgW / ratio;
+          if (imgH > maxAlturaImg) {
+            imgH = maxAlturaImg;
+            imgW = imgH * ratio;
+          }
+          const imgX = 12 + (larguraUtil - imgW) / 2;
+          const format = d.foto_comprovante!.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+          doc.addImage(d.foto_comprovante!, format, imgX, y + 10, imgW, imgH);
+        } catch {
+          doc.setFontSize(8);
+          doc.text('[Não foi possível renderizar esta imagem no PDF]', 12, y + 16);
+        }
+      });
     }
   }
 

@@ -6,12 +6,14 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Image as ImageIcon,
   Lock,
   Pencil,
   Plus,
   Trash2,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import type { Adiantamento, Despesa, Participante } from '../types';
 import { CATEGORIAS_EVENTO, obterCorCategoria } from '../lib/categories';
@@ -56,6 +58,7 @@ export function DespesasView({
   const [filtroStatus, setFiltroStatus] = useState<'todas' | 'pagas' | 'pendentes'>('todas');
   const [expandidaId, setExpandidaId] = useState<string | null>(null);
   const [destinoEscolhido, setDestinoEscolhido] = useState<Record<string, string>>({});
+  const [fotoModal, setFotoModal] = useState<{ src: string; titulo: string } | null>(null);
 
   const mapaNome = useMemo(
     () => new Map(participantes.map((p) => [p.id, p.nome])),
@@ -254,6 +257,14 @@ export function DespesasView({
                           {d.origem === 'cupom_ia' && (
                             <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-semibold text-emerald-300 shrink-0">
                               Cupom
+                            </span>
+                          )}
+                          {d.foto_comprovante && (
+                            <span
+                              title="Possui foto da nota anexada"
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-semibold text-cyan-300 shrink-0"
+                            >
+                              <ImageIcon className="w-2.5 h-2.5" /> Foto
                             </span>
                           )}
                         </div>
@@ -476,43 +487,59 @@ export function DespesasView({
                           </div>
                         )}
 
-                        {!encerrado && (
-                          <div className="pt-2 flex flex-wrap justify-end gap-2">
-                            {ehPendente && (
+                        <div className="pt-2 flex flex-wrap justify-end gap-2">
+                          {d.foto_comprovante && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFotoModal({
+                                  src: d.foto_comprovante!,
+                                  titulo: d.estabelecimento,
+                                })
+                              }
+                              className="px-3 py-1.5 rounded-lg bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-700/40 text-cyan-200 text-xs font-medium flex items-center gap-1"
+                            >
+                              <ImageIcon className="w-3.5 h-3.5" /> Ver comprovante
+                            </button>
+                          )}
+                          {!encerrado && (
+                            <>
+                              {ehPendente && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (!d.pagador_id) {
+                                      onEditarDespesa({ ...d, status: 'paga' });
+                                      return;
+                                    }
+                                    await onMarcarDespesaPaga(d);
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-1"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Marcar como paga
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onEditarDespesa(d)}
+                                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1"
+                              >
+                                <Pencil className="w-3.5 h-3.5" /> Editar
+                              </button>
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  if (!d.pagador_id) {
-                                    onEditarDespesa({ ...d, status: 'paga' });
-                                    return;
+                                  if (window.confirm(`Excluir a despesa "${d.estabelecimento}"?`)) {
+                                    await onExcluirDespesa(d.id);
                                   }
-                                  await onMarcarDespesaPaga(d);
                                 }}
-                                className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-1"
+                                className="px-3 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/50 border border-rose-800/40 text-rose-300 text-xs font-medium flex items-center gap-1"
                               >
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Marcar como paga
+                                <Trash2 className="w-3.5 h-3.5" /> Excluir
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => onEditarDespesa(d)}
-                              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1"
-                            >
-                              <Pencil className="w-3.5 h-3.5" /> Editar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (window.confirm(`Excluir a despesa "${d.estabelecimento}"?`)) {
-                                  await onExcluirDespesa(d.id);
-                                }
-                              }}
-                              className="px-3 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/50 border border-rose-800/40 text-rose-300 text-xs font-medium flex items-center gap-1"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" /> Excluir
-                            </button>
-                          </div>
-                        )}
+                            </>
+                          )}
+                        </div>
                       </div>
                     )}
                   </article>
@@ -521,6 +548,31 @@ export function DespesasView({
             </div>
           )}
         </>
+      )}
+
+      {fotoModal && (
+        <div
+          onClick={() => setFotoModal(null)}
+          className="fixed inset-0 z-[70] bg-black/90 flex flex-col items-center justify-center p-4 gap-3"
+        >
+          <div className="w-full max-w-2xl flex items-center justify-between text-white">
+            <span className="text-sm font-semibold truncate">{fotoModal.titulo}</span>
+            <button
+              type="button"
+              onClick={() => setFotoModal(null)}
+              aria-label="Fechar comprovante"
+              className="p-2 rounded-full bg-slate-800 hover:bg-slate-700"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <img
+            src={fotoModal.src}
+            alt={`Comprovante ${fotoModal.titulo}`}
+            className="max-w-full max-h-[85vh] object-contain rounded-lg"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
       )}
     </div>
   );

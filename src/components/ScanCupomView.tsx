@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Camera,
   Check,
+  Image as ImageIcon,
   KeyRound,
   Loader2,
   Lock,
@@ -10,6 +11,8 @@ import {
   Trash2,
   Upload,
   Users,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   FORMAS_PAGAMENTO,
@@ -21,6 +24,7 @@ import {
 import { CATEGORIAS_EVENTO } from '../lib/categories';
 import { obterDataLocalHoje } from '../lib/date';
 import { lerCupomComGemini } from '../lib/gemini-ocr';
+import { compactarImagemParaAuditoria } from '../lib/image';
 import {
   arredondarMoeda,
   deCentavos,
@@ -65,6 +69,8 @@ export function ScanCupomView({
   const [totalLidoNota, setTotalLidoNota] = useState<number | undefined>(undefined);
   const [modeloUtilizado, setModeloUtilizado] = useState('');
   const [itens, setItens] = useState<ItemDespesa[]>([]);
+  const [fotoComprovante, setFotoComprovante] = useState<string | null>(null);
+  const [zoomAberto, setZoomAberto] = useState(false);
 
   const [carregando, setCarregando] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
@@ -122,7 +128,11 @@ export function ScanCupomView({
     setStatusMsg('Preparando imagem...');
 
     try {
-      const resultado = await lerCupomComGemini(file, geminiApiKey, (msg) => setStatusMsg(msg));
+      const [resultado, fotoDataUrl] = await Promise.all([
+        lerCupomComGemini(file, geminiApiKey, (msg) => setStatusMsg(msg)),
+        compactarImagemParaAuditoria(file).catch(() => null),
+      ]);
+      setFotoComprovante(fotoDataUrl);
       setEstabelecimento(resultado.estabelecimento);
       if (resultado.data_despesa) setDataDespesa(resultado.data_despesa);
       if (resultado.forma_pagamento) setFormaPagamento(resultado.forma_pagamento);
@@ -228,6 +238,7 @@ export function ScanCupomView({
       forma_pagamento: formaPagamento,
       valor_total: somaItens,
       origem: 'cupom_ia',
+      foto_comprovante: fotoComprovante ?? undefined,
       itens,
       created_at: agora,
       updated_at: agora,
@@ -239,6 +250,8 @@ export function ScanCupomView({
       setItens([]);
       setTotalLidoNota(undefined);
       setEstabelecimento('');
+      setFotoComprovante(null);
+      setZoomAberto(false);
       onConcluido();
     } catch (err) {
       setErro(err instanceof Error ? err.message : 'Erro ao salvar despesa.');
@@ -252,7 +265,7 @@ export function ScanCupomView({
       <div>
         <h2 className="text-lg font-bold text-white">Ler Cupom Fiscal</h2>
         <p className="text-xs text-slate-400">
-          A foto é compactada em memória, lida via Gemini e descartada imediatamente.
+          Confira e edite os itens extraídos antes de salvar. A foto é compactada e arquivada junto com a despesa para auditoria.
         </p>
       </div>
 
@@ -371,19 +384,56 @@ export function ScanCupomView({
           <div className="rounded-2xl bg-[#0c131f] border border-slate-800 p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-emerald-400">
-                ✓ {itens.length} itens extraídos ({modeloUtilizado})
+                Prévia para conferência · {itens.length} itens ({modeloUtilizado})
               </span>
               <button
                 type="button"
                 onClick={() => {
                   setItens([]);
                   setTotalLidoNota(undefined);
+                  setFotoComprovante(null);
                 }}
                 className="text-xs text-slate-400 hover:text-white"
               >
                 Descartar
               </button>
             </div>
+
+            {fotoComprovante && (
+              <div className="rounded-xl bg-slate-950 border border-slate-800 p-2.5 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setZoomAberto(true)}
+                  className="relative group shrink-0 w-16 h-20 rounded-lg overflow-hidden border border-slate-700"
+                  title="Ampliar foto da nota"
+                >
+                  <img
+                    src={fotoComprovante}
+                    alt="Prévia da nota fiscal"
+                    className="w-full h-full object-cover"
+                  />
+                  <span className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                    <ZoomIn className="w-4 h-4 text-white" />
+                  </span>
+                </button>
+                <div className="min-w-0 flex-1 space-y-1 text-xs">
+                  <p className="font-semibold text-slate-200 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+                    Foto da nota anexada
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Toque na miniatura para ampliar e conferir os valores antes de confirmar.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setFotoComprovante(null)}
+                    className="text-[10px] text-rose-400 hover:underline"
+                  >
+                    Remover foto (não arquivar)
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input
@@ -554,11 +604,34 @@ export function ScanCupomView({
             <button
               type="button"
               onClick={handleSalvar}
-              className="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 text-white text-sm font-bold shadow-lg shadow-cyan-600/20"
+              disabled={salvando}
+              className="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 disabled:opacity-50 text-white text-sm font-bold shadow-lg shadow-cyan-600/20"
             >
-              Salvar Cupom ({formatarBRL(somaItens)})
+              {salvando ? 'Salvando...' : `Confirmar e Salvar (${formatarBRL(somaItens)})`}
             </button>
           </div>
+        </div>
+      )}
+
+      {zoomAberto && fotoComprovante && (
+        <div
+          onClick={() => setZoomAberto(false)}
+          className="fixed inset-0 z-[70] bg-black/90 flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            onClick={() => setZoomAberto(false)}
+            aria-label="Fechar ampliação"
+            className="absolute top-4 right-4 p-2 rounded-full bg-slate-800 text-white hover:bg-slate-700"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={fotoComprovante}
+            alt="Nota fiscal ampliada"
+            className="max-w-full max-h-[90vh] object-contain rounded-lg"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       )}
     </div>

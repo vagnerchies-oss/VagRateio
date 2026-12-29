@@ -7,6 +7,8 @@ import {
   FileText,
   Printer,
   Share2,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 import type { Adiantamento, Despesa, Evento, Participante, ResumoEvento } from '../types';
 import { formatarDataBR, formatarPeriodoEvento, obterDataLocalHoje } from '../lib/date';
@@ -26,7 +28,7 @@ import {
   montarRelatorioPorPessoa,
 } from '../lib/reports';
 
-type SubRelatorio = 'geral' | 'categorias' | 'pessoas' | 'adiantamentos' | 'pendentes';
+type SubRelatorio = 'geral' | 'categorias' | 'pessoas' | 'adiantamentos' | 'pendentes' | 'comprovantes';
 
 interface RelatoriosViewProps {
   evento: Evento;
@@ -42,6 +44,7 @@ const TITULOS_SUB: Record<SubRelatorio, string> = {
   pessoas: 'Detalhamento por Pessoa',
   adiantamentos: 'Relatório de Adiantamentos',
   pendentes: 'Despesas Pendentes',
+  comprovantes: 'Auditoria de Comprovantes e Notas',
 };
 
 export function RelatoriosView({
@@ -55,6 +58,7 @@ export function RelatoriosView({
   const [filtroStatusCat, setFiltroStatusCat] = useState<'todas' | 'pagas' | 'pendentes'>('todas');
   const [filtroPessoaId, setFiltroPessoaId] = useState<string>('todas');
   const [copiado, setCopiado] = useState(false);
+  const [fotoModal, setFotoModal] = useState<{ src: string; titulo: string } | null>(null);
 
   const dataEmissao = formatarDataBR(obterDataLocalHoje());
   const seloStatus =
@@ -100,6 +104,11 @@ export function RelatoriosView({
   const detalhesPendentes = useMemo(
     () => montarDetalheDespesasPendentes(despesas, participantes, adiantamentos),
     [despesas, participantes, adiantamentos]
+  );
+
+  const despesasComFoto = useMemo(
+    () => despesas.filter((d) => Boolean(d.foto_comprovante)),
+    [despesas]
   );
 
   const handleCompartilhar = async () => {
@@ -226,6 +235,10 @@ export function RelatoriosView({
               {
                 id: 'pendentes',
                 label: `Pendentes (${relPendentes.com_responsavel.length + relPendentes.sem_responsavel.length})`,
+              },
+              {
+                id: 'comprovantes',
+                label: `Comprovantes (${despesasComFoto.length})`,
               },
             ] as const
           ).map((tab) => {
@@ -1212,6 +1225,96 @@ export function RelatoriosView({
             </>
           )}
         </section>
+      )}
+
+      {/* 5. Comprovantes / Auditoria de Notas */}
+      {subAtiva === 'comprovantes' && (
+        <section className="space-y-4">
+          <p className="text-xs text-slate-400 print:text-black">
+            {despesasComFoto.length} nota(s)/comprovante(s) arquivado(s) neste evento.
+          </p>
+
+          {despesasComFoto.length === 0 ? (
+            <div className="rounded-xl bg-[#0c131f] border border-slate-800 p-8 text-center text-xs text-slate-400 print:bg-white print:text-black">
+              Nenhuma foto de nota foi arquivada ainda. Ao escanear um cupom fiscal na aba <strong>Cupom</strong>, a foto será salva automaticamente para auditoria.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {despesasComFoto.map((d) => {
+                const pagador = d.pagador_id
+                  ? mapaNome.get(d.pagador_id) ?? 'Desconhecido'
+                  : 'A definir';
+                return (
+                  <article
+                    key={d.id}
+                    className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
+                  >
+                    <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
+                      <div className="min-w-0">
+                        <h2 className="text-xs font-bold text-white truncate print:text-black">
+                          {d.estabelecimento}
+                        </h2>
+                        <p className="text-[10px] text-slate-400 mt-0.5 print:text-black">
+                          {formatarDataBR(d.data_despesa)} ·{' '}
+                          {d.status === 'pendente' ? 'Resp.' : 'Pago por'}: {pagador} ·{' '}
+                          {d.status === 'pendente' ? 'Pendente' : 'Paga'}
+                        </p>
+                      </div>
+                      <span className="font-mono font-bold text-xs text-white tabular-nums shrink-0 print:text-black">
+                        {formatarBRL(d.valor_total)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFotoModal({
+                          src: d.foto_comprovante!,
+                          titulo: `${d.estabelecimento} (${formatarBRL(d.valor_total)})`,
+                        })
+                      }
+                      className="relative group block w-full bg-slate-950 p-2 print:bg-white"
+                      title="Clique para ampliar"
+                    >
+                      <img
+                        src={d.foto_comprovante}
+                        alt={`Nota fiscal ${d.estabelecimento}`}
+                        className="w-full max-h-80 object-contain mx-auto rounded"
+                      />
+                      <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
+                        <ZoomIn className="w-6 h-6 text-white" />
+                      </span>
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {fotoModal && (
+        <div
+          onClick={() => setFotoModal(null)}
+          className="fixed inset-0 z-[70] bg-black/90 flex flex-col items-center justify-center p-4 gap-3 print:hidden"
+        >
+          <div className="w-full max-w-3xl flex items-center justify-between text-white">
+            <span className="text-sm font-semibold truncate">{fotoModal.titulo}</span>
+            <button
+              type="button"
+              onClick={() => setFotoModal(null)}
+              aria-label="Fechar comprovante"
+              className="p-2 rounded-full bg-slate-800 hover:bg-slate-700"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <img
+            src={fotoModal.src}
+            alt={`Comprovante ${fotoModal.titulo}`}
+            className="max-w-full max-h-[85vh] object-contain rounded-lg"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
       )}
     </div>
   );
