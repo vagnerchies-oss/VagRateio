@@ -1,0 +1,558 @@
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import type { Adiantamento, Despesa, Evento, Participante, ResumoEvento } from '../types';
+import { formatarDataBR, formatarPeriodoEvento, obterDataLocalHoje } from './date';
+import { formatarBRL } from './money';
+import {
+  agruparItensPorCategoria,
+  montarDetalheDespesasPendentes,
+  montarRelatorioAdiantamentos,
+  montarRelatorioPendentes,
+  montarRelatorioPorPessoa,
+} from './reports';
+
+export type TipoRelatorioPdf =
+  | 'geral'
+  | 'categorias'
+  | 'pessoas'
+  | 'adiantamentos'
+  | 'pendentes';
+
+const TITULOS_PDF: Record<TipoRelatorioPdf, string> = {
+  geral: 'Relatório Geral do Evento',
+  categorias: 'Gastos por Categoria e Item',
+  pessoas: 'Detalhamento por Pessoa',
+  adiantamentos: 'Relatório de Adiantamentos',
+  pendentes: 'Despesas Pendentes',
+};
+
+function slugify(texto: string): string {
+  return (
+    texto
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'evento'
+  );
+}
+
+function getLastY(doc: jsPDF, fallback: number): number {
+  const withAuto = doc as jsPDF & { lastAutoTable?: { finalY: number } };
+  return withAuto.lastAutoTable?.finalY ?? fallback;
+}
+
+const ESTILO_TABELA_PB = {
+  theme: 'plain' as const,
+  styles: {
+    font: 'helvetica',
+    fontSize: 8,
+    textColor: [0, 0, 0] as [number, number, number],
+    fillColor: [255, 255, 255] as [number, number, number],
+    cellPadding: { top: 1.4, right: 2, bottom: 1.4, left: 2 },
+    lineColor: [215, 215, 215] as [number, number, number],
+    lineWidth: 0.12,
+  },
+  headStyles: {
+    fontStyle: 'bold' as const,
+    fontSize: 7.2,
+    textColor: [0, 0, 0] as [number, number, number],
+    fillColor: [255, 255, 255] as [number, number, number],
+    lineColor: [0, 0, 0] as [number, number, number],
+    lineWidth: { top: 0.4, bottom: 0.4, left: 0, right: 0 },
+  },
+  footStyles: {
+    fontStyle: 'bold' as const,
+    fontSize: 8,
+    textColor: [0, 0, 0] as [number, number, number],
+    fillColor: [255, 255, 255] as [number, number, number],
+    lineColor: [0, 0, 0] as [number, number, number],
+    lineWidth: { top: 0.4, bottom: 0, left: 0, right: 0 },
+  },
+  margin: { left: 12, right: 12 },
+};
+
+function garantirEspaco(doc: jsPDF, yAtual: number, necessario: number): number {
+  const alturaPagina = doc.internal.pageSize.getHeight();
+  if (yAtual + necessario > alturaPagina - 14) {
+    doc.addPage();
+    return 14;
+  }
+  return yAtual;
+}
+
+function tituloSecao(doc: jsPDF, texto: string, y: number): number {
+  const novoY = garantirEspaco(doc, y, 14);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(0, 0, 0);
+  doc.text(texto, 12, novoY);
+  return novoY + 2;
+}
+
+export function baixarRelatorioPdf(params: {
+  tipo: TipoRelatorioPdf;
+  evento: Evento;
+  participantes: Participante[];
+  despesas: Despesa[];
+  adiantamentos: Adiantamento[];
+  resumo: ResumoEvento;
+  filtroStatusCat?: 'todas' | 'pagas' | 'pendentes';
+  filtroPessoaId?: string;
+}): void {
+  const {
+    tipo,
+    evento,
+    participantes,
+    despesas,
+    adiantamentos,
+    resumo,
+    filtroStatusCat = 'todas',
+    filtroPessoaId = 'todas',
+  } = params;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const largura = doc.internal.pageSize.getWidth();
+  const dataEmissao = formatarDataBR(obterDataLocalHoje());
+  const periodo = formatarPeriodoEvento(evento.data_inicio, evento.data_fim);
+  const mapaNome = new Map(participantes.map((p) => [p.id, p.nome]));
+
+  // Selo de status do demonstrativo
+  const seloStatus =
+    evento.status === 'encerrado'
+      ? 'Fechamento definitivo'
+      : resumo.total_pendente_centavos > 0
+      ? 'Demonstrativo provisório'
+      : 'Demonstrativo atualizado';
+
+  // Cabeçalho branco e preto compacto
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`${evento.nome.toUpperCase()}  ·  ${periodo}  ·  ${seloStatus}`, 12, 13);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text(TITULOS_PDF[tipo], 12, 19.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.text(
+    `${participantes.length} participante(s)  ·  Emitido em ${dataEmissao}`,
+    12,
+    24
+  );
+
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.5);
+  doc.line(12, 26.5, largura - 12, 26.5);
+
+  let y = 32;
+
+  const relAd = montarRelatorioAdiantamentos(participantes, adiantamentos, despesas);
+
+  if (tipo === 'geral') {
+    // KPIs
+    autoTable(doc, {
+      ...ESTILO_TABELA_PB,
+      startY: y,
+      head: [['TOTAL PAGO', 'PENDENTE (A PAGAR)', 'TOTAL PREVISTO', 'ADIANTAMENTOS']],
+      body: [
+        [
+          formatarBRL(resumo.total),
+          formatarBRL(resumo.total_pendente),
+          formatarBRL(resumo.total_previsto),
+          formatarBRL(relAd.total),
+        ],
+      ],
+      styles: { ...ESTILO_TABELA_PB.styles, fontSize: 10.5, fontStyle: 'bold' },
+      columnStyles: {
+        0: { halign: 'left' },
+        1: { halign: 'left' },
+        2: { halign: 'left' },
+        3: { halign: 'left' },
+      },
+    });
+    y = getLastY(doc, y) + 8;
+
+    // Despesas
+    let numSecao = 1;
+    y = tituloSecao(doc, `${numSecao++}. Despesas registradas (${despesas.length})`, y);
+    if (despesas.length === 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text('Nenhuma despesa cadastrada neste evento.', 12, y + 3.5);
+      y += 8;
+    } else {
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Data', 'Descrição', 'Situação', 'Pagador / Resp.', 'Valor']],
+        body: despesas.map((d) => [
+          formatarDataBR(d.data_despesa),
+          `${d.estabelecimento} (${d.forma_pagamento})`,
+          d.status === 'pendente' ? 'Pendente' : 'Paga',
+          d.pagador_id ? mapaNome.get(d.pagador_id) ?? '?' : 'A definir',
+          formatarBRL(d.valor_total),
+        ]),
+        foot: [
+          [
+            '',
+            '',
+            '',
+            `Pago: ${formatarBRL(resumo.total)} | Pend.: ${formatarBRL(resumo.total_pendente)}`,
+            formatarBRL(resumo.total_previsto),
+          ],
+        ],
+        columnStyles: {
+          0: { cellWidth: 20 },
+          2: { cellWidth: 18 },
+          4: { halign: 'right', cellWidth: 26 },
+        },
+      });
+      y = getLastY(doc, y) + 6;
+    }
+
+    // Despesas em aberto por pessoa (pagos vs. pendentes em cada despesa pendente)
+    const detalhesPend = montarDetalheDespesasPendentes(despesas, participantes, adiantamentos);
+    if (detalhesPend.length > 0) {
+      y = tituloSecao(doc, `${numSecao++}. Despesas em aberto por pessoa`, y) + 3.5;
+      for (const det of detalhesPend) {
+        y = garantirEspaco(doc, y, 16);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.setTextColor(0, 0, 0);
+        doc.text(
+          `${det.despesa.estabelecimento} — ${det.qtd_pagos}/${det.qtd_total} pagaram | Recebido: ${formatarBRL(det.recebido)} | Falta: ${formatarBRL(det.falta)}`,
+          12,
+          y
+        );
+        y += 2;
+        autoTable(doc, {
+          ...ESTILO_TABELA_PB,
+          startY: y,
+          head: [['Pessoa', 'Cota', 'Pago', 'Falta', 'Situação']],
+          body: det.pessoas.map((pes) => [
+            pes.destino_nome ? `${pes.nome} (p/ ${pes.destino_nome})` : pes.nome,
+            formatarBRL(pes.cota),
+            pes.pago_centavos > 0 ? formatarBRL(pes.pago) : '—',
+            pes.falta_centavos > 0 ? formatarBRL(pes.falta) : '—',
+            pes.quitado ? 'Pago' : 'Em aberto',
+          ]),
+          columnStyles: {
+            1: { halign: 'right', cellWidth: 24 },
+            2: { halign: 'right', cellWidth: 24 },
+            3: { halign: 'right', cellWidth: 24 },
+            4: { halign: 'right', cellWidth: 22 },
+          },
+        });
+        y = getLastY(doc, y) + 5;
+      }
+      y += 2;
+    }
+
+    // Adiantamentos
+    y = tituloSecao(doc, `${numSecao++}. Adiantamentos (${relAd.lista.length})`, y);
+    if (relAd.lista.length === 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text('Nenhum adiantamento registrado.', 12, y + 3.5);
+      y += 8;
+    } else {
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Data', 'Origem -> Destino', 'Motivo / Referência', 'Situação', 'Forma', 'Valor']],
+        body: relAd.lista.map((a) => [
+          formatarDataBR(a.data),
+          `${a.origem_nome} -> ${a.destino_nome}`,
+          a.observacoes ?? '—',
+          a.status === 'previsto' ? 'Previsto' : 'Confirmado',
+          a.forma_pagamento,
+          formatarBRL(a.valor),
+        ]),
+        foot: [
+          [
+            '',
+            '',
+            '',
+            relAd.total_previsto_centavos > 0
+              ? `Prev.: ${formatarBRL(relAd.total_previsto)}`
+              : '',
+            'Confirmado',
+            formatarBRL(relAd.total),
+          ],
+        ],
+        columnStyles: {
+          0: { cellWidth: 19 },
+          3: { cellWidth: 19 },
+          4: { cellWidth: 18 },
+          5: { halign: 'right', cellWidth: 24 },
+        },
+      });
+      y = getLastY(doc, y) + 6;
+    }
+
+    // Categorias (pagas)
+    if (resumo.por_categoria.length > 0) {
+      y = tituloSecao(doc, `${numSecao++}. Resumo por categoria (pagas)`, y);
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Categoria', 'Itens', '%', 'Valor']],
+        body: resumo.por_categoria.map((c) => [
+          c.categoria,
+          String(c.quantidade_itens),
+          `${c.porcentagem}%`,
+          formatarBRL(c.valor),
+        ]),
+        columnStyles: {
+          1: { halign: 'right', cellWidth: 16 },
+          2: { halign: 'right', cellWidth: 16 },
+          3: { halign: 'right', cellWidth: 26 },
+        },
+      });
+      y = getLastY(doc, y) + 6;
+    }
+
+    // Saldo por participante
+    if (participantes.length > 0) {
+      y = tituloSecao(doc, `${numSecao++}. Saldo por participante (${participantes.length})`, y);
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Participante', 'Cota', 'Desp. pagas', 'Adiant. Env./Rec.', 'Adiant. prev.', 'Prev. desp.', 'Saldo']],
+        body: resumo.por_participante.map((r) => [
+          r.participante.nome,
+          formatarBRL(r.cota),
+          formatarBRL(r.despesas_pagas),
+          `${formatarBRL(r.adiantamentos_enviados)} / ${formatarBRL(r.adiantamentos_recebidos)}`,
+          r.adiantamentos_previstos_centavos > 0 ? formatarBRL(r.adiantamentos_previstos) : '—',
+          r.cota_pendente_centavos > 0 ? formatarBRL(r.cota_pendente) : '—',
+          `${r.saldo_centavos > 0 ? '+' : ''}${formatarBRL(r.saldo)}`,
+        ]),
+        columnStyles: {
+          1: { halign: 'right' },
+          2: { halign: 'right' },
+          3: { halign: 'right' },
+          4: { halign: 'right' },
+          5: { halign: 'right' },
+          6: { halign: 'right', fontStyle: 'bold' },
+        },
+      });
+      y = getLastY(doc, y) + 6;
+
+      // Acerto mínimo
+      y = tituloSecao(doc, `${numSecao}. Acerto de contas sugerido`, y);
+      if (resumo.acerto_minimo.length === 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        doc.text('Tudo quitado! Nenhuma transferência pendente.', 12, y + 3.5);
+      } else {
+        autoTable(doc, {
+          ...ESTILO_TABELA_PB,
+          startY: y,
+          head: [['Transferência', 'Pix Destino', 'Valor']],
+          body: resumo.acerto_minimo.map((t) => [
+            `${t.de.nome} -> ${t.para.nome}`,
+            t.para.chave_pix ?? '—',
+            formatarBRL(t.valor),
+          ]),
+          columnStyles: { 2: { halign: 'right', cellWidth: 26, fontStyle: 'bold' } },
+        });
+      }
+    }
+  } else if (tipo === 'categorias') {
+    const relCat = agruparItensPorCategoria(despesas, participantes, { status: filtroStatusCat });
+    for (const grupo of relCat.grupos) {
+      y = tituloSecao(
+        doc,
+        `${grupo.categoria} (${grupo.quantidade_itens}) — ${formatarBRL(grupo.valor)} (${grupo.porcentagem}%)`,
+        y
+      );
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Data', 'Item', 'Estabelecimento', 'Pagador / Resp.', 'Status', 'Valor']],
+        body: grupo.itens.map((i) => [
+          formatarDataBR(i.data_despesa),
+          i.descricao,
+          i.estabelecimento,
+          i.pagador_nome,
+          i.status === 'pendente' ? 'Pendente' : 'Paga',
+          formatarBRL(i.valor),
+        ]),
+        columnStyles: {
+          0: { cellWidth: 20 },
+          4: { cellWidth: 18 },
+          5: { halign: 'right', cellWidth: 24 },
+        },
+      });
+      y = getLastY(doc, y) + 7;
+    }
+  } else if (tipo === 'pessoas') {
+    const relPessoas = montarRelatorioPorPessoa(participantes, despesas, adiantamentos, resumo);
+    const lista =
+      filtroPessoaId === 'todas'
+        ? relPessoas
+        : relPessoas.filter((r) => r.resumo.participante.id === filtroPessoaId);
+    for (const rp of lista) {
+      const r = rp.resumo;
+      y = tituloSecao(
+        doc,
+        `${r.participante.nome} — Saldo: ${r.saldo_centavos > 0 ? '+' : ''}${formatarBRL(r.saldo)}`,
+        y
+      );
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Cota paga', 'Despesas pagas', 'Adiant. Env. / Rec.', 'Previsto restante']],
+        body: [
+          [
+            formatarBRL(r.cota),
+            formatarBRL(r.despesas_pagas),
+            `${formatarBRL(r.adiantamentos_enviados)} / ${formatarBRL(r.adiantamentos_recebidos)}`,
+            formatarBRL(r.cota_pendente),
+          ],
+        ],
+      });
+      y = getLastY(doc, y) + 2;
+      if (rp.itens_rateados.length > 0) {
+        autoTable(doc, {
+          ...ESTILO_TABELA_PB,
+          startY: y,
+          head: [['Data', 'Item', 'Estabelecimento', 'Divisão', 'Parte']],
+          body: rp.itens_rateados.map((i) => [
+            formatarDataBR(i.data_despesa),
+            `${i.descricao}${i.status === 'pendente' ? ' (Pendente)' : ''}`,
+            i.estabelecimento,
+            `${formatarBRL(i.valor_item)} ÷ ${i.dividido_entre_qtd}`,
+            formatarBRL(i.minha_parte),
+          ]),
+          columnStyles: { 4: { halign: 'right', cellWidth: 24, fontStyle: 'bold' } },
+        });
+        y = getLastY(doc, y) + 8;
+      } else {
+        y += 6;
+      }
+    }
+  } else if (tipo === 'adiantamentos') {
+    y = tituloSecao(doc, 'Resumo por Participante', y);
+    autoTable(doc, {
+      ...ESTILO_TABELA_PB,
+      startY: y,
+      head: [['Participante', 'Enviado', 'Recebido', 'Líquido']],
+      body: relAd.por_pessoa
+        .filter((p) => p.enviado_centavos > 0 || p.recebido_centavos > 0)
+        .map((p) => [
+          p.participante.nome,
+          formatarBRL(p.enviado),
+          formatarBRL(p.recebido),
+          formatarBRL(p.liquido),
+        ]),
+      columnStyles: {
+        1: { halign: 'right' },
+        2: { halign: 'right' },
+        3: { halign: 'right', fontStyle: 'bold' },
+      },
+    });
+    y = getLastY(doc, y) + 8;
+
+    y = tituloSecao(doc, `Lançamentos (${relAd.lista.length})`, y);
+    autoTable(doc, {
+      ...ESTILO_TABELA_PB,
+      startY: y,
+      head: [['Data', 'Origem → Destino', 'Motivo / Referência', 'Forma', 'Valor']],
+      body: relAd.lista.map((a) => [
+        formatarDataBR(a.data),
+        `${a.origem_nome} -> ${a.destino_nome}`,
+        a.observacoes ?? '—',
+        a.forma_pagamento,
+        formatarBRL(a.valor),
+      ]),
+      foot: [['', '', '', 'Total', formatarBRL(relAd.total)]],
+      columnStyles: {
+        0: { cellWidth: 22 },
+        3: { cellWidth: 22 },
+        4: { halign: 'right', cellWidth: 28 },
+      },
+    });
+  } else if (tipo === 'pendentes') {
+    const relPend = montarRelatorioPendentes(despesas);
+    y = tituloSecao(doc, `Total Pendente: ${formatarBRL(relPend.total)}`, y) + 3.5;
+    if (relPend.sem_responsavel.length > 0) {
+      y = tituloSecao(doc, `Sem pagador definido (${relPend.sem_responsavel.length})`, y);
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Data', 'Descrição', 'Itens', 'Valor']],
+        body: relPend.sem_responsavel.map((d) => [
+          formatarDataBR(d.data_despesa),
+          d.estabelecimento,
+          String(d.itens.length),
+          formatarBRL(d.valor_total),
+        ]),
+        columnStyles: { 3: { halign: 'right', cellWidth: 28 } },
+      });
+      y = getLastY(doc, y) + 8;
+    }
+    if (relPend.com_responsavel.length > 0) {
+      y = tituloSecao(doc, `Com responsável definido (${relPend.com_responsavel.length})`, y);
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Data', 'Descrição', 'Responsável', 'Valor']],
+        body: relPend.com_responsavel.map((d) => [
+          formatarDataBR(d.data_despesa),
+          d.estabelecimento,
+          mapaNome.get(d.pagador_id) ?? '?',
+          formatarBRL(d.valor_total),
+        ]),
+        columnStyles: { 3: { halign: 'right', cellWidth: 28 } },
+      });
+      y = getLastY(doc, y) + 6;
+    }
+    const detalhesPend = montarDetalheDespesasPendentes(despesas, participantes, adiantamentos);
+    for (const det of detalhesPend) {
+      y = tituloSecao(
+        doc,
+        `Em aberto por pessoa — ${det.despesa.estabelecimento} (${det.qtd_pagos}/${det.qtd_total} pagaram | Falta: ${formatarBRL(det.falta)})`,
+        y + 2
+      );
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Pessoa', 'Cota', 'Pago', 'Falta', 'Situação']],
+        body: det.pessoas.map((pes) => [
+          pes.destino_nome ? `${pes.nome} (p/ ${pes.destino_nome})` : pes.nome,
+          formatarBRL(pes.cota),
+          pes.pago_centavos > 0 ? formatarBRL(pes.pago) : '—',
+          pes.falta_centavos > 0 ? formatarBRL(pes.falta) : '—',
+          pes.quitado ? 'Pago' : 'Em aberto',
+        ]),
+        columnStyles: {
+          1: { halign: 'right', cellWidth: 24 },
+          2: { halign: 'right', cellWidth: 24 },
+          3: { halign: 'right', cellWidth: 24 },
+          4: { halign: 'right', cellWidth: 22 },
+        },
+      });
+      y = getLastY(doc, y) + 6;
+    }
+  }
+
+  // Rodapé com numeração de páginas
+  const totalPaginas = doc.getNumberOfPages();
+  for (let i = 1; i <= totalPaginas; i++) {
+    doc.setPage(i);
+    const altura = doc.internal.pageSize.getHeight();
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(80, 80, 80);
+    doc.text(evento.nome, 14, altura - 8);
+    doc.text(`Página ${i} de ${totalPaginas}`, largura - 14, altura - 8, { align: 'right' });
+  }
+
+  doc.save(`rateio-${slugify(evento.nome)}-${tipo}-${obterDataLocalHoje()}.pdf`);
+}

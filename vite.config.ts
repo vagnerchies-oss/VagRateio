@@ -1,0 +1,45 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+export default defineConfig({
+  base: './',
+  server: {
+    port: 3005,
+    strictPort: true,
+  },
+  preview: {
+    port: 3005,
+    strictPort: true,
+  },
+  plugins: [
+    react(),
+    tailwindcss(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      manifest: {
+        name: 'RateioDeDespesas — Divisão Inteligente de Gastos',
+        short_name: 'Rateio',
+        description:
+          'App mobile-first 100% local para organizar eventos, viagens e rateio de despesas com leitura de cupons fiscais via IA.',
+        theme_color: '#080d14',
+        background_color: '#080d14',
+        display: 'standalone',
+        orientation: 'portrait',
+        lang: 'pt-BR',
+        icons: [
+          {
+            src: 'icon.svg',
+            sizes: 'any',
+            type: 'image/svg+xml',
+            purpose: 'any maskable',
+          },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+      },
+    }),
+  ],
+});
