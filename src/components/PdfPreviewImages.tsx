@@ -20,12 +20,15 @@ export function PdfPreviewImages({
   useEffect(() => {
     let ativo = true;
     setImagens(null);
-    renderizarPdfComoImagens(dataUrl, { scale: 1.5, maxPaginas: 6, qualidade: 0.85 }).then(
-      (resultado) => {
+    renderizarPdfComoImagens(dataUrl, { scale: 1.5, maxPaginas: 6, qualidade: 0.85 })
+      .then((resultado) => {
         if (!ativo) return;
         setImagens(resultado);
-      }
-    );
+      })
+      .catch(() => {
+        if (!ativo) return;
+        setImagens([]);
+      });
     return () => {
       ativo = false;
     };

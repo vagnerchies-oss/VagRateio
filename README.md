@@ -9,7 +9,7 @@ Aplicação web **PWA** *mobile-first*, **100% client-side** (sem backend própr
 - **Divisão exata em centavos inteiros** (método do maior resto / Hamilton) com suporte a rateio igualitário, por item ou por peso/matriz de refeições.
 - **Leitura opcional de cupons fiscais via IA (BYOK)** usando a própria chave da API Google Gemini.
 - **Relatórios e exportações locais:** resumo para WhatsApp, JSON (pacote de evento e backup completo), CSV, XLSX e PDF.
-- **Privacidade local:** todos os dados ficam no IndexedDB do navegador; fotos de cupons nunca são persistidas; a chave da API Gemini nunca é incluída em exportações JSON.
+- **Privacidade local:** todos os dados ficam no IndexedDB do navegador; fotos/comprovantes anexados são compactados e arquivados apenas localmente (e incluídos ao exportar eventos em JSON, salvo se removidos antes de salvar); a chave da API Gemini nunca é incluída em exportações JSON.
 
 ## Desenvolvimento local
 

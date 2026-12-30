@@ -7,6 +7,7 @@ import type {
   PacoteEventoJson,
   Participante,
 } from '../types';
+import { limparCacheImagensPdf } from './pdf-to-image';
 
 const DB_NAME = 'rateio-de-despesas-db';
 const DB_VERSION = 1;
@@ -76,15 +77,27 @@ export function gerarId(): string {
 export function lerGeminiApiKey(): string {
   if (typeof window === 'undefined') return '';
   try {
-    const salva = sessionStorage.getItem(KEY_GEMINI_API) ?? localStorage.getItem(KEY_GEMINI_API);
-    if (salva) return salva;
+    return sessionStorage.getItem(KEY_GEMINI_API) ?? localStorage.getItem(KEY_GEMINI_API) ?? '';
   } catch {
-    // ignore storage errors
+    return '';
   }
+}
+
+export function lerGeminiApiKeyEfetiva(chaveSalva?: string): string {
+  const limpa = (chaveSalva ?? lerGeminiApiKey()).trim();
+  if (limpa) return limpa;
   if (import.meta.env.DEV) {
     return (import.meta.env.VITE_GEMINI_API_KEY ?? '').trim();
   }
   return '';
+}
+
+export function usandoChaveGeminiDeAmbiente(): boolean {
+  return (
+    !lerGeminiApiKey().trim() &&
+    import.meta.env.DEV &&
+    Boolean((import.meta.env.VITE_GEMINI_API_KEY ?? '').trim())
+  );
 }
 
 export function isGeminiApiKeySomenteSessao(): boolean {
@@ -126,6 +139,8 @@ export async function limparTodosDadosLocais(incluirChaveApi: boolean = true): P
   await tx.objectStore('adiantamentos').clear();
   await tx.done;
 
+  limparCacheImagensPdf();
+
   if (typeof window !== 'undefined') {
     try {
       localStorage.removeItem(KEY_EVENTO_ATIVO);
@@ -166,7 +181,7 @@ export function salvarEventoAtivoId(id: string | null): void {
 export async function listarEventos(): Promise<Evento[]> {
   const db = await getDB();
   const todos = await db.getAll('eventos');
-  return todos.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  return todos.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
 }
 
 export async function salvarEvento(evento: Evento): Promise<void> {
@@ -213,12 +228,16 @@ export async function carregarDadosEvento(eventoId: string): Promise<{
     db.getAllFromIndex('adiantamentos', 'by-evento', eventoId),
   ]);
 
-  participantes.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  participantes.sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''));
   despesas.sort(
-    (a, b) => b.data_despesa.localeCompare(a.data_despesa) || b.created_at.localeCompare(a.created_at)
+    (a, b) =>
+      (b.data_despesa ?? '').localeCompare(a.data_despesa ?? '') ||
+      (b.created_at ?? '').localeCompare(a.created_at ?? '')
   );
   adiantamentos.sort(
-    (a, b) => b.data.localeCompare(a.data) || b.created_at.localeCompare(a.created_at)
+    (a, b) =>
+      (b.data ?? '').localeCompare(a.data ?? '') ||
+      (b.created_at ?? '').localeCompare(a.created_at ?? '')
   );
 
   return { participantes, despesas, adiantamentos };
@@ -237,7 +256,7 @@ export async function listarTodosDados(): Promise<{
     db.getAll('despesas'),
     db.getAll('adiantamentos'),
   ]);
-  eventos.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  eventos.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''));
   return { eventos, participantes, despesas, adiantamentos };
 }
 
@@ -328,33 +347,50 @@ export async function importarPacoteEvento(
       throw new Error('Pacote inválido: contém registros pertencentes a outro evento.');
     }
 
-    // Impede sobrescrita de chaves primárias já pertencentes a outros eventos locais
-    const txCheck = db.transaction(['participantes', 'despesas', 'adiantamentos'], 'readonly');
-    for (const p of pacote.participantes) {
-      const existente = await txCheck.objectStore('participantes').get(p.id);
-      if (existente && existente.evento_id !== eventoId) {
-        throw new Error('Conflito de identificador de participante com outro evento local.');
-      }
-    }
-    for (const d of pacote.despesas) {
-      const existente = await txCheck.objectStore('despesas').get(d.id);
-      if (existente && existente.evento_id !== eventoId) {
-        throw new Error('Conflito de identificador de despesa com outro evento local.');
-      }
-    }
-    for (const a of pacote.adiantamentos) {
-      const existente = await txCheck.objectStore('adiantamentos').get(a.id);
-      if (existente && existente.evento_id !== eventoId) {
-        throw new Error('Conflito de identificador de adiantamento com outro evento local.');
-      }
-    }
-    await txCheck.done;
-
-    await excluirEvento(eventoId);
     eventoFinal = { ...pacote.evento, updated_at: agora };
     participantesFinais = pacote.participantes;
     despesasFinais = pacote.despesas;
     adiantamentosFinais = pacote.adiantamentos;
+
+    // Transação única atômica: checa conflitos cross-event, remove registros antigos e grava os novos
+    const tx = db.transaction(['eventos', 'participantes', 'despesas', 'adiantamentos'], 'readwrite');
+    void tx.done.catch(() => {});
+    for (const p of participantesFinais) {
+      const existente = await tx.objectStore('participantes').get(p.id);
+      if (existente && existente.evento_id !== eventoId) {
+        tx.abort();
+        throw new Error('Conflito de identificador de participante com outro evento local.');
+      }
+    }
+    for (const d of despesasFinais) {
+      const existente = await tx.objectStore('despesas').get(d.id);
+      if (existente && existente.evento_id !== eventoId) {
+        tx.abort();
+        throw new Error('Conflito de identificador de despesa com outro evento local.');
+      }
+    }
+    for (const a of adiantamentosFinais) {
+      const existente = await tx.objectStore('adiantamentos').get(a.id);
+      if (existente && existente.evento_id !== eventoId) {
+        tx.abort();
+        throw new Error('Conflito de identificador de adiantamento com outro evento local.');
+      }
+    }
+
+    const oldPartKeys = await tx.objectStore('participantes').index('by-evento').getAllKeys(eventoId);
+    for (const k of oldPartKeys) await tx.objectStore('participantes').delete(k);
+    const oldDespKeys = await tx.objectStore('despesas').index('by-evento').getAllKeys(eventoId);
+    for (const k of oldDespKeys) await tx.objectStore('despesas').delete(k);
+    const oldAdKeys = await tx.objectStore('adiantamentos').index('by-evento').getAllKeys(eventoId);
+    for (const k of oldAdKeys) await tx.objectStore('adiantamentos').delete(k);
+
+    await tx.objectStore('eventos').put(eventoFinal);
+    for (const p of participantesFinais) await tx.objectStore('participantes').put(p);
+    for (const d of despesasFinais) await tx.objectStore('despesas').put(d);
+    for (const a of adiantamentosFinais) await tx.objectStore('adiantamentos').put(a);
+    await tx.done;
+
+    return eventoFinal;
   } else {
     const novoEventoId = gerarId();
     const mapaPart = new Map<string, string>();
@@ -385,12 +421,17 @@ export async function importarPacoteEvento(
       id: mapaDesp.get(d.id) ?? gerarId(),
       evento_id: novoEventoId,
       pagador_id: mapaPart.get(d.pagador_id) ?? d.pagador_id,
+      anexos: d.anexos?.map((ax) => ({ ...ax, id: gerarId() })),
       itens: d.itens.map((item) => {
         let pesosRemapeados: Record<string, number> | undefined;
         if (item.pesos) {
           pesosRemapeados = {};
           for (const [oldPid, peso] of Object.entries(item.pesos)) {
-            const newPid = mapaPart.get(oldPid) ?? oldPid;
+            if (oldPid === '__proto__' || oldPid === 'constructor' || oldPid === 'prototype') {
+              continue;
+            }
+            const newPid = mapaPart.get(oldPid);
+            if (!newPid) continue;
             pesosRemapeados[newPid] = peso;
           }
         }
@@ -409,6 +450,7 @@ export async function importarPacoteEvento(
       evento_id: novoEventoId,
       origem_id: mapaPart.get(a.origem_id) ?? a.origem_id,
       destino_id: mapaPart.get(a.destino_id) ?? a.destino_id,
+      ...(a.anexos ? { anexos: a.anexos.map((ax) => ({ ...ax, id: gerarId() })) } : {}),
       ...(a.despesa_id ? { despesa_id: mapaDesp.get(a.despesa_id) ?? a.despesa_id } : {}),
     }));
   }
@@ -426,6 +468,37 @@ export async function importarPacoteEvento(
 export async function restaurarBackupCompleto(pacote: PacoteBackupCompletoJson): Promise<void> {
   const db = await getDB();
   const tx = db.transaction(['eventos', 'participantes', 'despesas', 'adiantamentos'], 'readwrite');
+  void tx.done.catch(() => {});
+
+  for (const p of pacote.participantes) {
+    const existente = await tx.objectStore('participantes').get(p.id);
+    if (existente && existente.evento_id !== p.evento_id) {
+      tx.abort();
+      throw new Error('Conflito de participante com outro evento local no backup.');
+    }
+  }
+  for (const d of pacote.despesas) {
+    const existente = await tx.objectStore('despesas').get(d.id);
+    if (existente && existente.evento_id !== d.evento_id) {
+      tx.abort();
+      throw new Error('Conflito de despesa com outro evento local no backup.');
+    }
+  }
+  for (const a of pacote.adiantamentos) {
+    const existente = await tx.objectStore('adiantamentos').get(a.id);
+    if (existente && existente.evento_id !== a.evento_id) {
+      tx.abort();
+      throw new Error('Conflito de adiantamento com outro evento local no backup.');
+    }
+  }
+
+  for (const ev of pacote.eventos) {
+    for (const storeName of ['participantes', 'despesas', 'adiantamentos'] as const) {
+      const oldKeys = await tx.objectStore(storeName).index('by-evento').getAllKeys(ev.id);
+      for (const k of oldKeys) await tx.objectStore(storeName).delete(k);
+    }
+  }
+
   for (const ev of pacote.eventos) await tx.objectStore('eventos').put(ev);
   for (const p of pacote.participantes) await tx.objectStore('participantes').put(p);
   for (const d of pacote.despesas) await tx.objectStore('despesas').put(d);

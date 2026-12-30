@@ -196,7 +196,7 @@ export function montarRelatorioAdiantamentos(
   let totalCentavos = 0;
   let totalPrevistoCentavos = 0;
   const lista: AdiantamentoRelatorio[] = adiantamentos
-    .filter((a) => paraCentavos(a.valor) > 0)
+    .filter((a) => paraCentavos(a.valor) > 0 && envMap.has(a.origem_id) && recMap.has(a.destino_id))
     .map((a) => {
       const valorCents = paraCentavos(a.valor);
       const status: StatusAdiantamento = a.status === 'previsto' ? 'previsto' : 'confirmado';
@@ -433,7 +433,7 @@ export function montarDetalheDespesasPendentes(
           const quitado = faltaCents === 0;
           if (quitado) qtdPagos += 1;
           totalCents += cotaCents;
-          recebidoCents += Math.min(cotaCents, pagoCents);
+          recebidoCents += Math.min(Math.max(0, cotaCents), pagoCents);
           const ultimoAd = adsPessoa[adsPessoa.length - 1];
           return {
             participante_id: pid,

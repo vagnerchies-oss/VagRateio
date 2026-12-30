@@ -1,5 +1,6 @@
 import { Download, FileText, X } from 'lucide-react';
-import { baixarComprovanteDataUrl, isPdfDataUrl } from '../lib/image';
+import { baixarComprovanteDataUrl, ehDataUrlComprovanteValida, isPdfDataUrl } from '../lib/image';
+import { PdfPreviewImages } from './PdfPreviewImages';
 
 interface ComprovanteViewerModalProps {
   src: string;
@@ -14,7 +15,8 @@ export function ComprovanteViewerModal({
   nomeArquivo,
   onFechar,
 }: ComprovanteViewerModalProps) {
-  const ehPdf = isPdfDataUrl(src);
+  const urlValida = ehDataUrlComprovanteValida(src);
+  const ehPdf = urlValida && isPdfDataUrl(src);
 
   return (
     <div
@@ -30,13 +32,15 @@ export function ComprovanteViewerModal({
           <span className="text-sm font-semibold truncate">{titulo}</span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => baixarComprovanteDataUrl(src, nomeArquivo)}
-            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white flex items-center gap-1.5"
-          >
-            <Download className="w-3.5 h-3.5" /> Baixar
-          </button>
+          {urlValida && (
+            <button
+              type="button"
+              onClick={() => baixarComprovanteDataUrl(src, nomeArquivo)}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-white flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" /> Baixar
+            </button>
+          )}
           <button
             type="button"
             onClick={onFechar}
@@ -48,26 +52,24 @@ export function ComprovanteViewerModal({
         </div>
       </div>
 
-      {ehPdf ? (
+      {!urlValida ? (
         <div
-          className="w-full max-w-3xl h-[80vh] rounded-xl overflow-hidden border border-slate-700 bg-white flex flex-col"
+          className="w-full max-w-md rounded-xl border border-rose-500/40 bg-slate-900 p-6 text-center text-rose-300 text-sm"
           onClick={(e) => e.stopPropagation()}
         >
-          <object data={src} type="application/pdf" className="w-full h-full">
-            <div className="p-8 text-center space-y-3 text-slate-800">
-              <FileText className="w-10 h-10 mx-auto text-slate-500" />
-              <p className="text-sm font-semibold">
-                Pré-visualização de PDF não suportada neste navegador.
-              </p>
-              <button
-                type="button"
-                onClick={() => baixarComprovanteDataUrl(src, nomeArquivo)}
-                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <Download className="w-4 h-4" /> Baixar {nomeArquivo || 'comprovante.pdf'}
-              </button>
-            </div>
-          </object>
+          Formato de comprovante inválido ou não permitido.
+        </div>
+      ) : ehPdf ? (
+        <div
+          className="w-full max-w-3xl max-h-[82vh] overflow-y-auto rounded-xl border border-slate-700 bg-slate-950 p-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <PdfPreviewImages
+            dataUrl={src}
+            nomeArquivo={nomeArquivo || 'comprovante.pdf'}
+            altPrefix={titulo}
+            maxClassName="max-h-none"
+          />
         </div>
       ) : (
         <img

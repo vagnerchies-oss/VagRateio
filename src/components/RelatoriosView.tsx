@@ -17,6 +17,7 @@ import {
   gerarTextoWhatsApp,
 } from '../lib/exporters';
 import {
+  ehDataUrlComprovanteValida,
   isPdfDataUrl,
   labelTipoAnexo,
   obterAnexosAdiantamento,
@@ -277,7 +278,11 @@ export function RelatoriosView({
                       className="relative group block w-full bg-slate-950 p-4 print:bg-white"
                       title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
                     >
-                      {ehPdf ? (
+                      {!ehDataUrlComprovanteValida(anexo.data_url) ? (
+                        <p className="text-xs text-rose-400 py-4 text-center">
+                          Formato de anexo inválido.
+                        </p>
+                      ) : ehPdf ? (
                         <PdfPreviewImages
                           dataUrl={anexo.data_url}
                           nomeArquivo={anexo.nome}
@@ -350,7 +355,11 @@ export function RelatoriosView({
                       className="relative group block w-full bg-slate-950 p-4 print:bg-white"
                       title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
                     >
-                      {ehPdf ? (
+                      {!ehDataUrlComprovanteValida(anexo.data_url) ? (
+                        <p className="text-xs text-rose-400 py-4 text-center">
+                          Formato de anexo inválido.
+                        </p>
+                      ) : ehPdf ? (
                         <PdfPreviewImages
                           dataUrl={anexo.data_url}
                           nomeArquivo={anexo.nome}

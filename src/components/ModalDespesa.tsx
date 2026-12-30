@@ -58,6 +58,7 @@ export function ModalDespesa({
     despesaInicial?.forma_pagamento ?? 'PIX'
   );
   const [observacoes, setObservacoes] = useState(despesaInicial?.observacoes ?? '');
+  const [salvando, setSalvando] = useState(false);
   const [itens, setItens] = useState<ItemDespesa[]>(
     despesaInicial?.itens && despesaInicial.itens.length > 0
       ? despesaInicial.itens.map((i) => ({ ...i, participantes_ids: [...i.participantes_ids] }))
@@ -145,12 +146,10 @@ export function ModalDespesa({
     setItens((prev) => prev.filter((i) => i.id !== id));
   };
 
-  const [salvando, setSalvando] = useState(false);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (salvando) return;
-    if (status === 'paga' && !pagadorId) {
+    if (status === 'paga' && (!pagadorId || !participantes.some((p) => p.id === pagadorId))) {
       setErro('Selecione quem pagou esta despesa.');
       return;
     }
@@ -680,9 +679,10 @@ export function ModalDespesa({
           </button>
           <button
             type="submit"
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 text-white text-xs font-bold shadow-md shadow-cyan-600/20"
+            disabled={salvando}
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-emerald-600 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-cyan-600/20"
           >
-            Salvar ({formatarBRL(totalCalculado)})
+            {salvando ? 'Salvando...' : `Salvar (${formatarBRL(totalCalculado)})`}
           </button>
         </div>
       </form>

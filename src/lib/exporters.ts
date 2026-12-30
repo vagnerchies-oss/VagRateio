@@ -7,8 +7,10 @@ import type {
   Participante,
   ResumoEvento,
 } from '../types';
-import { formatarDataBR, formatarPeriodoEvento, obterDataLocalHoje } from './date';
-import { formatarBRL } from './money';
+import { FORMAS_PAGAMENTO } from '../types';
+import { ehDataCalendarioValida, formatarDataBR, formatarPeriodoEvento, obterDataLocalHoje } from './date';
+import { ehDataUrlComprovanteValida } from './image';
+import { diferencaAbsolutaEmCentavos, formatarBRL, somarValores } from './money';
 import { gerarXlsxBytes, sanitizarCelula, type PlanilhaXlsx } from './xlsx-generator';
 
 function slugify(texto: string): string {
@@ -213,7 +215,7 @@ function escaparCsv(val: string | number | null | undefined): string {
   if (val === null || val === undefined) return '';
   if (typeof val === 'number') return String(val).replace('.', ',');
   const safe = sanitizarCelula(String(val));
-  if (/[;"\n\r]/.test(safe)) {
+  if (/[;,"\t\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
@@ -321,9 +323,16 @@ export function exportarBackupCompletoJson(dados: {
   baixarBlob(blob, `rateio-backup-completo-${obterDataLocalHoje()}.json`);
 }
 
-export const MAX_IMPORT_JSON_BYTES = 5 * 1024 * 1024;
+export const MAX_IMPORT_JSON_BYTES = 25 * 1024 * 1024;
+export const MAX_IMPORT_BACKUP_JSON_BYTES = 80 * 1024 * 1024;
+const MAX_VALOR_MONETARIO = 1e9;
 const MAX_REGISTROS_POR_COLECAO = 5000;
 const MAX_ITENS_POR_DESPESA = 1000;
+const MAX_ANEXOS_POR_DESPESA = 30;
+const MAX_PESOS_POR_ITEM = 500;
+const CHAVES_PROTOTIPO = new Set(['__proto__', 'constructor', 'prototype']);
+const FORMAS_PAGAMENTO_SET = new Set<string>(FORMAS_PAGAMENTO);
+const TIPOS_ANEXO_SET = new Set<string>(['cupom', 'comprovante_pix', 'outro']);
 
 function ehObjeto(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === 'object' && valor !== null && !Array.isArray(valor);
@@ -336,18 +345,82 @@ function validarRegistroBase(raw: unknown, nomeColecao: string): Record<string, 
   return raw;
 }
 
+function validarStringOpcional(valor: unknown, campo: string): void {
+  if (valor === undefined || valor === null) return;
+  if (typeof valor !== 'string') {
+    throw new Error(`Campo de texto inválido (${campo}).`);
+  }
+}
+
+function validarDataCalendario(valor: unknown, campo: string, obrigatoria: boolean): void {
+  if (valor === undefined || valor === null || valor === '') {
+    if (obrigatoria) {
+      throw new Error(`Campo de data obrigatório ausente (${campo}).`);
+    }
+    return;
+  }
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    throw new Error(`Campo de data inválido (${campo}).`);
+  }
+  const [ano, mes, dia] = valor.split('-').map(Number);
+  if (!ehDataCalendarioValida(ano, mes, dia)) {
+    throw new Error(`Data de calendário inválida (${campo}).`);
+  }
+}
+
+function validarTimestampObrigatorio(valor: unknown, campo: string): void {
+  if (typeof valor !== 'string' || !valor.trim()) {
+    throw new Error(`Campo obrigatório ausente ou inválido (${campo}).`);
+  }
+}
+
+function validarAnexosOpcional(anexos: unknown): void {
+  if (anexos === undefined) return;
+  if (!Array.isArray(anexos) || anexos.length > MAX_ANEXOS_POR_DESPESA) {
+    throw new Error('Lista de anexos inválida ou excede o limite permitido.');
+  }
+  const idsAnexos = new Set<string>();
+  for (const ax of anexos) {
+    if (
+      !ehObjeto(ax) ||
+      typeof ax.id !== 'string' ||
+      !ax.id.trim() ||
+      idsAnexos.has(ax.id) ||
+      typeof ax.nome !== 'string' ||
+      typeof ax.tipo !== 'string' ||
+      !TIPOS_ANEXO_SET.has(ax.tipo) ||
+      !ehDataUrlComprovanteValida(ax.data_url)
+    ) {
+      throw new Error('Anexo com formato, nome, tipo ou URL de dados inválida.');
+    }
+    idsAnexos.add(ax.id);
+  }
+}
+
 function validarEventoObjeto(raw: unknown): void {
   const ev = validarRegistroBase(raw, 'eventos');
   if (typeof ev.nome !== 'string' || !ev.nome.trim()) {
     throw new Error('Dados do evento ausentes ou inválidos no JSON.');
   }
+  if (ev.status !== undefined && ev.status !== 'ativo' && ev.status !== 'encerrado') {
+    throw new Error('Status do evento inválido no JSON.');
+  }
+  validarDataCalendario(ev.data_inicio, 'data_inicio', true);
+  validarDataCalendario(ev.data_fim, 'data_fim', false);
+  validarStringOpcional(ev.observacoes, 'observacoes');
+  validarTimestampObrigatorio(ev.created_at, 'created_at');
+  validarTimestampObrigatorio(ev.updated_at, 'updated_at');
 }
 
-function validarParticipantesArray(raw: unknown, eventoIdEsperado?: string): void {
+function validarParticipantesArray(
+  raw: unknown,
+  eventosPermitidos: Set<string>
+): Map<string, Set<string>> {
   if (!Array.isArray(raw) || raw.length > MAX_REGISTROS_POR_COLECAO) {
     throw new Error('Lista de participantes inválida ou excede o limite permitido.');
   }
   const ids = new Set<string>();
+  const porEvento = new Map<string, Set<string>>();
   for (const item of raw) {
     const p = validarRegistroBase(item, 'participantes');
     if (ids.has(p.id as string)) {
@@ -357,17 +430,40 @@ function validarParticipantesArray(raw: unknown, eventoIdEsperado?: string): voi
     if (typeof p.evento_id !== 'string' || typeof p.nome !== 'string') {
       throw new Error('Participante com campos obrigatórios inválidos.');
     }
-    if (eventoIdEsperado && p.evento_id !== eventoIdEsperado) {
-      throw new Error('Arquivo de evento contém participante de outro evento.');
+    if (!eventosPermitidos.has(p.evento_id)) {
+      throw new Error('Arquivo contém participante vinculado a evento inexistente ou divergente.');
     }
+    validarStringOpcional(p.chave_pix, 'chave_pix');
+    if (
+      p.cota_fixa !== undefined &&
+      (typeof p.cota_fixa !== 'number' ||
+        !Number.isFinite(p.cota_fixa) ||
+        p.cota_fixa < 0 ||
+        p.cota_fixa > MAX_VALOR_MONETARIO)
+    ) {
+      throw new Error('Cota fixa de participante inválida.');
+    }
+    validarTimestampObrigatorio(p.created_at, 'created_at');
+    let setEv = porEvento.get(p.evento_id);
+    if (!setEv) {
+      setEv = new Set<string>();
+      porEvento.set(p.evento_id, setEv);
+    }
+    setEv.add(p.id as string);
   }
+  return porEvento;
 }
 
-function validarDespesasArray(raw: unknown, eventoIdEsperado?: string): void {
+function validarDespesasArray(
+  raw: unknown,
+  eventosPermitidos: Set<string>,
+  participantesPorEvento: Map<string, Set<string>>
+): Map<string, Set<string>> {
   if (!Array.isArray(raw) || raw.length > MAX_REGISTROS_POR_COLECAO) {
     throw new Error('Lista de despesas inválida ou excede o limite permitido.');
   }
   const ids = new Set<string>();
+  const porEvento = new Map<string, Set<string>>();
   for (const item of raw) {
     const d = validarRegistroBase(item, 'despesas');
     if (ids.has(d.id as string)) {
@@ -380,42 +476,115 @@ function validarDespesasArray(raw: unknown, eventoIdEsperado?: string): void {
       typeof d.pagador_id !== 'string' ||
       typeof d.valor_total !== 'number' ||
       !Number.isFinite(d.valor_total) ||
+      Math.abs(d.valor_total) > MAX_VALOR_MONETARIO ||
       !Array.isArray(d.itens) ||
       d.itens.length > MAX_ITENS_POR_DESPESA
     ) {
       throw new Error('Despesa com estrutura ou valores inválidos.');
     }
-    if (eventoIdEsperado && d.evento_id !== eventoIdEsperado) {
-      throw new Error('Arquivo de evento contém despesa de outro evento.');
+    if (!eventosPermitidos.has(d.evento_id)) {
+      throw new Error('Arquivo contém despesa vinculada a evento inexistente ou divergente.');
     }
+    if (d.status !== undefined && d.status !== 'paga' && d.status !== 'pendente') {
+      throw new Error('Status de despesa inválido no JSON.');
+    }
+    if (d.status !== 'pendente') {
+      const partEv = participantesPorEvento.get(d.evento_id);
+      if (!partEv || !partEv.has(d.pagador_id)) {
+        throw new Error('Despesa paga possui pagador inexistente no evento.');
+      }
+    }
+    if (d.origem !== undefined && d.origem !== 'manual' && d.origem !== 'cupom_ia') {
+      throw new Error('Origem de despesa inválida no JSON.');
+    }
+    if (
+      d.forma_pagamento !== undefined &&
+      (typeof d.forma_pagamento !== 'string' || !FORMAS_PAGAMENTO_SET.has(d.forma_pagamento))
+    ) {
+      throw new Error('Forma de pagamento inválida na despesa.');
+    }
+    validarDataCalendario(d.data_despesa, 'data_despesa', true);
+    validarStringOpcional(d.observacoes, 'observacoes');
+    validarStringOpcional(d.comprovante_nome, 'comprovante_nome');
+    validarTimestampObrigatorio(d.created_at, 'created_at');
+    validarTimestampObrigatorio(d.updated_at, 'updated_at');
+    if (d.foto_comprovante !== undefined && !ehDataUrlComprovanteValida(d.foto_comprovante)) {
+      throw new Error('Comprovante de despesa com formato ou URL de dados inválida.');
+    }
+    validarAnexosOpcional(d.anexos);
+
+    const itemIds = new Set<string>();
+    const totaisItens: number[] = [];
     for (const sub of d.itens) {
       if (
         !ehObjeto(sub) ||
         typeof sub.id !== 'string' ||
+        !sub.id.trim() ||
+        itemIds.has(sub.id) ||
         typeof sub.valor_total !== 'number' ||
         !Number.isFinite(sub.valor_total) ||
+        Math.abs(sub.valor_total) > MAX_VALOR_MONETARIO ||
         typeof sub.quantidade !== 'number' ||
         !Number.isFinite(sub.quantidade) ||
         typeof sub.valor_unitario !== 'number' ||
         !Number.isFinite(sub.valor_unitario) ||
+        Math.abs(sub.valor_unitario) > MAX_VALOR_MONETARIO ||
         !Array.isArray(sub.participantes_ids) ||
         !sub.participantes_ids.every((pid) => typeof pid === 'string')
       ) {
-        throw new Error('Item de despesa com estrutura ou valores inválidos.');
+        throw new Error('Item de despesa com estrutura, ID duplicado ou valores inválidos.');
       }
+      itemIds.add(sub.id);
+      totaisItens.push(sub.valor_total);
+      if (sub.descricao !== undefined && typeof sub.descricao !== 'string') {
+        throw new Error('Descrição de item inválida.');
+      }
+      if (sub.categoria !== undefined && typeof sub.categoria !== 'string') {
+        throw new Error('Categoria de item inválida.');
+      }
+      validarStringOpcional(sub.unidade, 'unidade');
       if (sub.pesos !== undefined) {
-        if (
-          !ehObjeto(sub.pesos) ||
-          !Object.values(sub.pesos).every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)
-        ) {
+        if (!ehObjeto(sub.pesos)) {
           throw new Error('Pesos de item de despesa inválidos.');
+        }
+        const entries = Object.entries(sub.pesos);
+        if (entries.length > MAX_PESOS_POR_ITEM) {
+          throw new Error('Quantidade de pesos no item excede o limite permitido.');
+        }
+        for (const [k, v] of entries) {
+          if (
+            CHAVES_PROTOTIPO.has(k) ||
+            typeof v !== 'number' ||
+            !Number.isFinite(v) ||
+            v < 0 ||
+            v > 1e6
+          ) {
+            throw new Error('Pesos de item de despesa inválidos.');
+          }
         }
       }
     }
+
+    if (diferencaAbsolutaEmCentavos(d.valor_total, somarValores(totaisItens)) > 0) {
+      throw new Error('Valor total da despesa diverge da soma dos itens no JSON.');
+    }
+
+    let setEv = porEvento.get(d.evento_id);
+    if (!setEv) {
+      setEv = new Set<string>();
+      porEvento.set(d.evento_id, setEv);
+    }
+    setEv.add(d.id as string);
   }
+  return porEvento;
 }
 
-function validarAdiantamentosArray(raw: unknown, eventoIdEsperado?: string): void {
+function validarAdiantamentosArray(
+  raw: unknown,
+  eventosPermitidos: Set<string>,
+  participantesPorEvento: Map<string, Set<string>>,
+  despesasPorEvento: Map<string, Set<string>>
+): void {
   if (!Array.isArray(raw) || raw.length > MAX_REGISTROS_POR_COLECAO) {
     throw new Error('Lista de adiantamentos inválida ou excede o limite permitido.');
   }
@@ -432,13 +601,44 @@ function validarAdiantamentosArray(raw: unknown, eventoIdEsperado?: string): voi
       typeof a.destino_id !== 'string' ||
       typeof a.valor !== 'number' ||
       !Number.isFinite(a.valor) ||
-      a.valor <= 0
+      a.valor <= 0 ||
+      a.valor > MAX_VALOR_MONETARIO
     ) {
       throw new Error('Adiantamento com estrutura ou valor inválido.');
     }
-    if (eventoIdEsperado && a.evento_id !== eventoIdEsperado) {
-      throw new Error('Arquivo de evento contém adiantamento de outro evento.');
+    if (!eventosPermitidos.has(a.evento_id)) {
+      throw new Error('Arquivo contém adiantamento vinculado a evento inexistente ou divergente.');
     }
+    const partEv = participantesPorEvento.get(a.evento_id);
+    if (!partEv || !partEv.has(a.origem_id) || !partEv.has(a.destino_id)) {
+      throw new Error('Adiantamento referencia participante inexistente no evento.');
+    }
+    if (a.despesa_id !== undefined) {
+      if (typeof a.despesa_id !== 'string') {
+        throw new Error('Referência de despesa inválida no adiantamento.');
+      }
+      const despEv = despesasPorEvento.get(a.evento_id);
+      if (a.despesa_id && (!despEv || !despEv.has(a.despesa_id))) {
+        throw new Error('Adiantamento referencia despesa inexistente no evento.');
+      }
+    }
+    if (a.status !== undefined && a.status !== 'confirmado' && a.status !== 'previsto') {
+      throw new Error('Status de adiantamento inválido no JSON.');
+    }
+    if (
+      a.forma_pagamento !== undefined &&
+      (typeof a.forma_pagamento !== 'string' || !FORMAS_PAGAMENTO_SET.has(a.forma_pagamento))
+    ) {
+      throw new Error('Forma de pagamento inválida no adiantamento.');
+    }
+    validarDataCalendario(a.data, 'data', true);
+    validarStringOpcional(a.observacoes, 'observacoes');
+    validarStringOpcional(a.comprovante_nome, 'comprovante_nome');
+    validarTimestampObrigatorio(a.created_at, 'created_at');
+    if (a.comprovante !== undefined && !ehDataUrlComprovanteValida(a.comprovante)) {
+      throw new Error('Comprovante de adiantamento com formato ou URL de dados inválida.');
+    }
+    validarAnexosOpcional(a.anexos);
   }
 }
 
@@ -446,20 +646,31 @@ export function validarPacoteEventoJson(raw: unknown): PacoteEventoJson {
   if (!ehObjeto(raw)) {
     throw new Error('Arquivo JSON inválido.');
   }
+  if (raw.tipo === 'rateio-backup-completo') {
+    throw new Error(
+      'Este arquivo é um Backup Completo (todos os eventos). Para restaurá-lo, vá em Ajustes → Restaurar Backup (.json).'
+    );
+  }
   if (raw.tipo !== 'rateio-evento' || raw.versao !== 1) {
     throw new Error('Este arquivo não é um pacote válido de evento do RateioDeDespesas.');
   }
   validarEventoObjeto(raw.evento);
   const eventoId = (raw.evento as Record<string, unknown>).id as string;
-  validarParticipantesArray(raw.participantes, eventoId);
-  validarDespesasArray(raw.despesas, eventoId);
-  validarAdiantamentosArray(raw.adiantamentos, eventoId);
+  const permitidos = new Set([eventoId]);
+  const partPorEvento = validarParticipantesArray(raw.participantes, permitidos);
+  const despPorEvento = validarDespesasArray(raw.despesas, permitidos, partPorEvento);
+  validarAdiantamentosArray(raw.adiantamentos, permitidos, partPorEvento, despPorEvento);
   return raw as unknown as PacoteEventoJson;
 }
 
 export function validarBackupCompletoJson(raw: unknown): PacoteBackupCompletoJson {
   if (!ehObjeto(raw)) {
     throw new Error('Arquivo de backup inválido.');
+  }
+  if (raw.tipo === 'rateio-evento') {
+    throw new Error(
+      'Este arquivo é de um Evento Individual. Para importá-lo, abra Meus Eventos → Importar (.json).'
+    );
   }
   if (raw.tipo !== 'rateio-backup-completo' || raw.versao !== 1) {
     throw new Error('Este arquivo não é um backup completo válido do RateioDeDespesas.');
@@ -476,8 +687,8 @@ export function validarBackupCompletoJson(raw: unknown): PacoteBackupCompletoJso
     }
     evIds.add(id);
   }
-  validarParticipantesArray(raw.participantes);
-  validarDespesasArray(raw.despesas);
-  validarAdiantamentosArray(raw.adiantamentos);
+  const partPorEvento = validarParticipantesArray(raw.participantes, evIds);
+  const despPorEvento = validarDespesasArray(raw.despesas, evIds, partPorEvento);
+  validarAdiantamentosArray(raw.adiantamentos, evIds, partPorEvento, despPorEvento);
   return raw as unknown as PacoteBackupCompletoJson;
 }

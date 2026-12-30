@@ -1,9 +1,10 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFName } from 'pdf-lib';
 import type { Adiantamento, Despesa, Evento, Participante, ResumoEvento } from '../types';
 import { formatarDataBR, formatarPeriodoEvento, obterDataLocalHoje } from './date';
 import {
+  ehDataUrlComprovanteValida,
   isPdfDataUrl,
   labelTipoAnexo,
   obterAnexosAdiantamento,
@@ -212,6 +213,12 @@ async function renderizarAnexoNoJsPdf(
   largura: number,
   yInicial: number
 ): Promise<boolean> {
+  if (!ehDataUrlComprovanteValida(item.dataUrl)) {
+    renderizarCabecalhoAnexo(doc, item, idx, largura, yInicial);
+    doc.setFontSize(8.5);
+    doc.text('[Formato de comprovante inválido ou não permitido]', 12, yInicial + 15);
+    return false;
+  }
   if (!isPdfDataUrl(item.dataUrl)) {
     renderizarCabecalhoAnexo(doc, item, idx, largura, yInicial);
     desenharImagemNoJsPdf(doc, item.dataUrl, largura, yInicial);
@@ -254,11 +261,15 @@ async function mesclarPdfsAnexados(
   const pdfFinal = await PDFDocument.load(baseBytes);
 
   for (const item of itensPdf) {
+    if (!ehDataUrlComprovanteValida(item.dataUrl)) continue;
     try {
       const anexoBytes = dataUrlParaBytes(item.dataUrl);
-      const anexoDoc = await PDFDocument.load(anexoBytes, { ignoreEncryption: true });
-      const paginas = await pdfFinal.copyPages(anexoDoc, anexoDoc.getPageIndices());
+      const anexoDoc = await PDFDocument.load(anexoBytes);
+      const indices = anexoDoc.getPageIndices().slice(0, 6);
+      const paginas = await pdfFinal.copyPages(anexoDoc, indices);
       for (const pagina of paginas) {
+        pagina.node.delete(PDFName.of('Annots'));
+        pagina.node.delete(PDFName.of('AA'));
         pdfFinal.addPage(pagina);
       }
     } catch {

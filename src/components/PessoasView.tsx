@@ -86,6 +86,7 @@ export function PessoasView({
   const [obsAd, setObsAd] = useState('');
   const [anexosAd, setAnexosAd] = useState<AnexoArquivo[]>([]);
   const [erroAd, setErroAd] = useState('');
+  const [salvandoAd, setSalvandoAd] = useState(false);
 
   // Estado de edição inline de adiantamento
   const [editAdId, setEditAdId] = useState<string | null>(null);
@@ -272,13 +273,11 @@ export function PessoasView({
     );
   };
 
-  const [salvandoAd, setSalvandoAd] = useState(false);
-
   const handleSalvarAdiantamento = async (e: React.FormEvent) => {
     e.preventDefault();
     if (salvandoAd) return;
     setErroAd('');
-    if (!destinoId) {
+    if (!destinoId || !participantes.some((p) => p.id === destinoId)) {
       setErroAd('Selecione quem recebeu o adiantamento.');
       return;
     }
@@ -881,9 +880,10 @@ export function PessoasView({
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold"
+                disabled={salvandoAd}
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-bold"
               >
-                Salvar adiantamento
+                {salvandoAd ? 'Salvando...' : 'Salvar adiantamento'}
               </button>
             </div>
           </form>

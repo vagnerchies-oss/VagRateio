@@ -4,7 +4,7 @@ import type { Adiantamento, AnexoArquivo, Despesa, TipoAnexo } from '../types';
  * Verifica se um DataURL representa um arquivo PDF.
  */
 export function isPdfDataUrl(dataUrl?: string | null): boolean {
-  if (!dataUrl) return false;
+  if (typeof dataUrl !== 'string' || !dataUrl) return false;
   return dataUrl.startsWith('data:application/pdf');
 }
 
@@ -33,13 +33,17 @@ export function compactarImagemParaAuditoria(
       }
 
       const img = new Image();
-      img.onerror = () => resolve(dataUrlOriginal);
+      img.onerror = () => reject(new Error('Não foi possível decodificar a imagem selecionada.'));
       img.onload = () => {
         try {
           let width = img.naturalWidth || img.width;
           let height = img.naturalHeight || img.height;
           if (!width || !height) {
-            resolve(dataUrlOriginal);
+            reject(new Error('Dimensões inválidas na imagem selecionada.'));
+            return;
+          }
+          if (width * height > 50_000_000) {
+            reject(new Error('Resolução da imagem excede o limite suportado (50 MP).'));
             return;
           }
 
@@ -58,16 +62,25 @@ export function compactarImagemParaAuditoria(
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
-            resolve(dataUrlOriginal);
+            reject(new Error('Não foi possível processar a imagem no navegador.'));
             return;
           }
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
-          const compactada = canvas.toDataURL('image/jpeg', qualidade);
-          resolve(compactada || dataUrlOriginal);
+          try {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
+            ctx.drawImage(img, 0, 0, width, height);
+            const compactada = canvas.toDataURL('image/jpeg', qualidade);
+            if (!compactada) {
+              reject(new Error('Falha ao compactar a imagem selecionada.'));
+              return;
+            }
+            resolve(compactada);
+          } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
         } catch {
-          resolve(dataUrlOriginal);
+          reject(new Error('Falha ao compactar a imagem selecionada.'));
         }
       };
       img.src = dataUrlOriginal;
@@ -92,6 +105,19 @@ function lerArquivoComoDataUrl(file: File): Promise<string> {
   });
 }
 
+const DATA_URL_COMPROVANTE_REGEX =
+  /^data:(image\/(jpeg|png|webp|heic|heif)|application\/pdf);base64,[A-Za-z0-9+/=\s]+$/i;
+const MAX_DATA_URL_COMPROVANTE_CHARS = 7 * 1024 * 1024;
+
+export function ehDataUrlComprovanteValida(valor: unknown): valor is string {
+  return (
+    typeof valor === 'string' &&
+    valor.length > 0 &&
+    valor.length <= MAX_DATA_URL_COMPROVANTE_CHARS &&
+    DATA_URL_COMPROVANTE_REGEX.test(valor)
+  );
+}
+
 export interface ComprovanteProcessado {
   dataUrl: string;
   nome: string;
@@ -106,11 +132,13 @@ export interface ComprovanteProcessado {
 export async function processarComprovanteParaAuditoria(
   file: File
 ): Promise<ComprovanteProcessado> {
-  const ehPdf =
-    file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-  const ehImagem =
-    /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) ||
-    /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+  const mimePdf = file.type === 'application/pdf';
+  const extPdf = /\.pdf$/i.test(file.name);
+  const ehPdf = (file.type ? mimePdf : extPdf) && extPdf;
+
+  const mimeImagem = /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type);
+  const extImagem = /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+  const ehImagem = (file.type ? mimeImagem : extImagem) && extImagem;
 
   if (!ehPdf && !ehImagem) {
     throw new Error('Envie uma imagem (JPEG, PNG, WEBP, HEIC) ou um arquivo PDF.');
@@ -138,6 +166,9 @@ export async function processarComprovanteParaAuditoria(
  * Dispara o download de um comprovante (imagem ou PDF) salvo como DataURL.
  */
 export function baixarComprovanteDataUrl(dataUrl: string, nomeSugerido?: string): void {
+  if (!ehDataUrlComprovanteValida(dataUrl)) {
+    throw new Error('Formato de comprovante inválido para download.');
+  }
   const ehPdf = isPdfDataUrl(dataUrl);
   const nomeFinal =
     nomeSugerido?.trim() || (ehPdf ? 'comprovante.pdf' : 'comprovante.jpg');

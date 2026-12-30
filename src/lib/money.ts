@@ -34,15 +34,17 @@ export function subtrairValores(a: number, b: number): number {
 export function multiplicarValor(valorUnitario: number, quantidade: number): number {
   if (!Number.isFinite(valorUnitario) || !Number.isFinite(quantidade)) return 0;
   const centavosUnit = paraCentavos(valorUnitario);
-  return deCentavos(Math.round(centavosUnit * quantidade));
+  const resultado = Math.round(centavosUnit * quantidade);
+  return Number.isSafeInteger(resultado) ? deCentavos(resultado) : 0;
 }
 
 export function dividirValor(valorTotal: number, divisor: number): number {
-  if (!Number.isFinite(valorTotal) || !Number.isFinite(divisor) || divisor <= 0) {
+  if (!Number.isFinite(valorTotal) || !Number.isFinite(divisor) || divisor < 1e-6) {
     return arredondarMoeda(valorTotal);
   }
   const centavosTotal = paraCentavos(valorTotal);
-  return deCentavos(Math.round(centavosTotal / divisor));
+  const resultado = Math.round(centavosTotal / divisor);
+  return Number.isSafeInteger(resultado) ? deCentavos(resultado) : 0;
 }
 
 export function diferencaAbsolutaEmCentavos(a: number, b: number): number {

@@ -13,11 +13,15 @@ import {
 } from 'lucide-react';
 import {
   exportarBackupCompletoJson,
-  MAX_IMPORT_JSON_BYTES,
+  MAX_IMPORT_BACKUP_JSON_BYTES,
   validarBackupCompletoJson,
 } from '../lib/exporters';
 import { testarChaveGemini } from '../lib/gemini-ocr';
-import { listarTodosDados, restaurarBackupCompleto } from '../lib/storage';
+import {
+  listarTodosDados,
+  restaurarBackupCompleto,
+  usandoChaveGeminiDeAmbiente,
+} from '../lib/storage';
 
 interface AjustesViewProps {
   geminiApiKey: string;
@@ -76,10 +80,10 @@ export function AjustesView({
     const file = e.target.files?.[0];
     if (!file) return;
     setStatusBackup(null);
-    if (file.size > MAX_IMPORT_JSON_BYTES) {
+    if (file.size > MAX_IMPORT_BACKUP_JSON_BYTES) {
       setStatusBackup({
         ok: false,
-        msg: 'Arquivo de backup muito grande (limite de 5 MB).',
+        msg: 'Arquivo de backup muito grande (limite de 80 MB).',
       });
       e.target.value = '';
       return;
@@ -190,6 +194,12 @@ export function AjustesView({
           Salvar apenas nesta sessão (recomendado em aparelhos compartilhados)
         </label>
 
+        {usandoChaveGeminiDeAmbiente() && (
+          <p className="text-[11px] text-cyan-300">
+            Usando chave de ambiente local (<code>.env.local</code>) para leitura de cupons em modo de desenvolvimento.
+          </p>
+        )}
+
         {statusKey && (
           <p className={`text-xs ${statusKey.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
             {statusKey.msg}
@@ -217,6 +227,7 @@ export function AjustesView({
               type="button"
               onClick={() => {
                 setInputKey('');
+                setApenasSessao(false);
                 onSalvarApiKey('');
                 setStatusKey({ ok: true, msg: 'Chave removida.' });
               }}

@@ -20,6 +20,7 @@ import {
   isGeminiApiKeySomenteSessao,
   lerEventoAtivoId,
   lerGeminiApiKey,
+  lerGeminiApiKeyEfetiva,
   limparTodosDadosLocais,
   listarEventos,
   salvarAdiantamentos,
@@ -53,6 +54,7 @@ export function App() {
     isGeminiApiKeySomenteSessao()
   );
   const requestIdRef = useRef(0);
+  const toggleParcialEmVooRef = useRef(new Set<string>());
 
   const [modalEventosAberto, setModalEventosAberto] = useState(false);
   const [modalDespesaAberto, setModalDespesaAberto] = useState(false);
@@ -93,9 +95,14 @@ export function App() {
 
   useEffect(() => {
     void (async () => {
-      const salvo = lerEventoAtivoId();
-      await recarregarEvento(salvo);
-      setInicializando(false);
+      try {
+        const salvo = lerEventoAtivoId();
+        await recarregarEvento(salvo);
+      } catch (err) {
+        console.error('Erro ao inicializar dados locais:', err);
+      } finally {
+        setInicializando(false);
+      }
     })();
   }, [recarregarEvento]);
 
@@ -142,29 +149,37 @@ export function App() {
     setTabAtiva('resumo');
   };
 
+  const eventoEstaEncerrado = (eventoId?: string): boolean => {
+    const alvo = eventoId ? eventos.find((e) => e.id === eventoId) : eventoAtivo;
+    return alvo?.status === 'encerrado';
+  };
+
   const handleSalvarParticipante = async (p: Participante) => {
+    if (eventoEstaEncerrado(p.evento_id)) return;
     await salvarParticipante(p);
     await recarregarEvento(p.evento_id);
   };
 
   const handleSalvarParticipantes = async (lista: Participante[]) => {
-    if (lista.length === 0) return;
+    if (lista.length === 0 || eventoEstaEncerrado(lista[0].evento_id)) return;
     await salvarParticipantes(lista);
     await recarregarEvento(lista[0].evento_id);
   };
 
   const handleExcluirParticipante = async (id: string) => {
-    if (!eventoAtivo) return;
+    if (!eventoAtivo || eventoAtivo.status === 'encerrado') return;
     await excluirParticipante(id, eventoAtivo.id);
     await recarregarEvento(eventoAtivo.id);
   };
 
   const handleSalvarDespesa = async (d: Despesa) => {
+    if (eventoEstaEncerrado(d.evento_id)) return;
     await salvarDespesa(d);
     await recarregarEvento(d.evento_id);
   };
 
   const handleMarcarDespesaPaga = async (d: Despesa, removerParciais: boolean = false) => {
+    if (eventoEstaEncerrado(d.evento_id)) return;
     if (removerParciais) {
       const vinculados = adiantamentos.filter((a) => a.despesa_id === d.id);
       for (const ad of vinculados) {
@@ -187,54 +202,63 @@ export function App() {
     jaPago: boolean,
     adiantamentoExistente?: Adiantamento
   ) => {
-    if (jaPago && adiantamentoExistente) {
-      await excluirAdiantamento(adiantamentoExistente.id, despesa.evento_id);
+    if (eventoEstaEncerrado(despesa.evento_id)) return;
+    const chaveLock = `${despesa.id}::${participanteId}`;
+    if (toggleParcialEmVooRef.current.has(chaveLock)) return;
+    toggleParcialEmVooRef.current.add(chaveLock);
+
+    try {
+      if (jaPago && adiantamentoExistente) {
+        await excluirAdiantamento(adiantamentoExistente.id, despesa.evento_id);
+        await recarregarEvento(despesa.evento_id);
+        return;
+      }
+
+      if (!destinoId || valor <= 0) return;
+
+      // Evita duplicidade caso o usuário dê duplo clique no toggle
+      const jaExiste = adiantamentos.some(
+        (a) =>
+          a.despesa_id === despesa.id &&
+          a.origem_id === participanteId &&
+          a.status !== 'previsto'
+      );
+      if (jaExiste) return;
+
+      await salvarAdiantamentos([
+        {
+          id: gerarId(),
+          evento_id: despesa.evento_id,
+          origem_id: participanteId,
+          destino_id: destinoId,
+          valor,
+          data: obterDataLocalHoje(),
+          forma_pagamento: 'PIX',
+          observacoes: `Ref.: ${despesa.estabelecimento}`,
+          despesa_id: despesa.id,
+          created_at: new Date().toISOString(),
+        },
+      ]);
       await recarregarEvento(despesa.evento_id);
-      return;
+    } finally {
+      toggleParcialEmVooRef.current.delete(chaveLock);
     }
-
-    if (!destinoId || valor <= 0) return;
-
-    // Evita duplicidade caso o usuário dê duplo clique no toggle
-    const jaExiste = adiantamentos.some(
-      (a) =>
-        a.despesa_id === despesa.id &&
-        a.origem_id === participanteId &&
-        a.status !== 'previsto'
-    );
-    if (jaExiste) return;
-
-    await salvarAdiantamentos([
-      {
-        id: gerarId(),
-        evento_id: despesa.evento_id,
-        origem_id: participanteId,
-        destino_id: destinoId,
-        valor,
-        data: obterDataLocalHoje(),
-        forma_pagamento: 'PIX',
-        observacoes: `Ref.: ${despesa.estabelecimento}`,
-        despesa_id: despesa.id,
-        created_at: new Date().toISOString(),
-      },
-    ]);
-    await recarregarEvento(despesa.evento_id);
   };
 
   const handleExcluirDespesa = async (id: string) => {
-    if (!eventoAtivo) return;
+    if (!eventoAtivo || eventoAtivo.status === 'encerrado') return;
     await excluirDespesa(id, eventoAtivo.id);
     await recarregarEvento(eventoAtivo.id);
   };
 
   const handleSalvarAdiantamentos = async (lista: Adiantamento[]) => {
-    if (lista.length === 0) return;
+    if (lista.length === 0 || eventoEstaEncerrado(lista[0].evento_id)) return;
     await salvarAdiantamentos(lista);
     await recarregarEvento(lista[0].evento_id);
   };
 
   const handleExcluirAdiantamento = async (id: string) => {
-    if (!eventoAtivo) return;
+    if (!eventoAtivo || eventoAtivo.status === 'encerrado') return;
     await excluirAdiantamento(id, eventoAtivo.id);
     await recarregarEvento(eventoAtivo.id);
   };
@@ -302,6 +326,7 @@ export function App() {
           </div>
         ) : tabAtiva === 'resumo' ? (
           <ResumoView
+            key={eventoAtivo.id}
             evento={eventoAtivo}
             participantes={participantes}
             despesas={despesas}
@@ -313,6 +338,7 @@ export function App() {
           />
         ) : tabAtiva === 'despesas' ? (
           <DespesasView
+            key={eventoAtivo.id}
             participantes={participantes}
             despesas={despesas}
             adiantamentos={adiantamentos}
@@ -332,10 +358,11 @@ export function App() {
           />
         ) : tabAtiva === 'scan' ? (
           <ScanCupomView
+            key={eventoAtivo.id}
             eventoId={eventoAtivo.id}
             participantes={participantes}
             encerrado={encerrado}
-            geminiApiKey={geminiApiKey}
+            geminiApiKey={lerGeminiApiKeyEfetiva(geminiApiKey)}
             onIrParaAjustes={() => setTabAtiva('ajustes')}
             onIrParaPessoas={() => setTabAtiva('pessoas')}
             onSalvarDespesa={handleSalvarDespesa}
@@ -343,6 +370,7 @@ export function App() {
           />
         ) : tabAtiva === 'relatorios' ? (
           <RelatoriosView
+            key={eventoAtivo.id}
             evento={eventoAtivo}
             participantes={participantes}
             despesas={despesas}
@@ -351,6 +379,7 @@ export function App() {
           />
         ) : (
           <PessoasView
+            key={eventoAtivo.id}
             eventoId={eventoAtivo.id}
             participantes={participantes}
             despesas={despesas}
@@ -376,7 +405,7 @@ export function App() {
         onImportarEvento={handleImportarEvento}
       />
 
-      {modalDespesaAberto && eventoAtivo && (
+      {modalDespesaAberto && eventoAtivo && !encerrado && (
         <ModalDespesa
           eventoId={eventoAtivo.id}
           participantes={participantes}

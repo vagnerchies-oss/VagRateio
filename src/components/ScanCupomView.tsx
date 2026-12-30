@@ -228,7 +228,7 @@ export function ScanCupomView({
 
   const handleSalvar = async () => {
     if (salvando) return;
-    if (statusDespesa === 'paga' && !pagadorId) {
+    if (statusDespesa === 'paga' && (!pagadorId || !participantes.some((p) => p.id === pagadorId))) {
       setErro('Selecione quem pagou o cupom.');
       return;
     }

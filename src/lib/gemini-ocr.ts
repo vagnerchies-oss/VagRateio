@@ -155,11 +155,15 @@ export async function prepararImagemCompacta(
               reject(new Error('Não foi possível compactar a imagem do cupom.'));
               return;
             }
-            const base64 = await blobParaBase64Puro(blob);
-            // Limpa referência do canvas da RAM
-            canvas.width = 0;
-            canvas.height = 0;
-            resolve({ base64, mimeType: 'image/jpeg' });
+            try {
+              const base64 = await blobParaBase64Puro(blob);
+              // Limpa referência do canvas da RAM
+              canvas.width = 0;
+              canvas.height = 0;
+              resolve({ base64, mimeType: 'image/jpeg' });
+            } catch (err) {
+              reject(err);
+            }
           },
           'image/jpeg',
           0.78

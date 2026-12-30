@@ -32,6 +32,7 @@ export function EventsModal({
   const [dataFim, setDataFim] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [erro, setErro] = useState('');
+  const [salvando, setSalvando] = useState(false);
   const [pacoteConflito, setPacoteConflito] = useState<PacoteEventoJson | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -47,6 +48,7 @@ export function EventsModal({
 
   const handleCriar = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (salvando) return;
     const nomeLimpo = nome.trim();
     if (!nomeLimpo) {
       setErro('Informe o nome do evento (ex.: Jantar no Márcio, Viagem Serra).');
@@ -69,11 +71,18 @@ export function EventsModal({
       updated_at: agora,
     };
 
-    await onSalvarEvento(novo);
-    resetForm();
-    setCriando(false);
-    onSelecionar(novo.id);
-    onFechar();
+    setSalvando(true);
+    try {
+      await onSalvarEvento(novo);
+      resetForm();
+      setCriando(false);
+      onSelecionar(novo.id);
+      onFechar();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : 'Erro ao criar evento.');
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -81,7 +90,7 @@ export function EventsModal({
     if (!file) return;
     setErro('');
     if (file.size > MAX_IMPORT_JSON_BYTES) {
-      setErro('Arquivo JSON muito grande (limite de 5 MB).');
+      setErro('Arquivo JSON muito grande (limite de 25 MB).');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -137,23 +146,43 @@ export function EventsModal({
               <div className="flex gap-2">
                 <button
                   type="button"
+                  disabled={salvando}
                   onClick={async () => {
-                    await onImportarEvento(pacoteConflito, 'substituir');
-                    setPacoteConflito(null);
-                    onFechar();
+                    if (salvando) return;
+                    setSalvando(true);
+                    setErro('');
+                    try {
+                      await onImportarEvento(pacoteConflito, 'substituir');
+                      setPacoteConflito(null);
+                      onFechar();
+                    } catch (err) {
+                      setErro(err instanceof Error ? err.message : 'Erro ao substituir evento.');
+                    } finally {
+                      setSalvando(false);
+                    }
                   }}
-                  className="flex-1 py-2 px-3 rounded-lg bg-amber-500 text-slate-950 font-semibold text-xs"
+                  className="flex-1 py-2 px-3 rounded-lg bg-amber-500 disabled:opacity-50 text-slate-950 font-semibold text-xs"
                 >
                   Substituir atual
                 </button>
                 <button
                   type="button"
+                  disabled={salvando}
                   onClick={async () => {
-                    await onImportarEvento(pacoteConflito, 'copia');
-                    setPacoteConflito(null);
-                    onFechar();
+                    if (salvando) return;
+                    setSalvando(true);
+                    setErro('');
+                    try {
+                      await onImportarEvento(pacoteConflito, 'copia');
+                      setPacoteConflito(null);
+                      onFechar();
+                    } catch (err) {
+                      setErro(err instanceof Error ? err.message : 'Erro ao importar cópia.');
+                    } finally {
+                      setSalvando(false);
+                    }
                   }}
-                  className="flex-1 py-2 px-3 rounded-lg bg-slate-800 text-white border border-slate-700 font-semibold text-xs"
+                  className="flex-1 py-2 px-3 rounded-lg bg-slate-800 disabled:opacity-50 text-white border border-slate-700 font-semibold text-xs"
                 >
                   Importar como cópia
                 </button>
@@ -247,9 +276,10 @@ export function EventsModal({
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-sm transition-colors"
+                disabled={salvando}
+                className="w-full py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-bold text-sm transition-colors"
               >
-                Criar e abrir evento
+                {salvando ? 'Criando...' : 'Criar e abrir evento'}
               </button>
             </form>
           ) : (

@@ -70,12 +70,18 @@ export function dividirCentavosPorPeso(
 
   const sinal = valorCentavos < 0 ? -1 : 1;
   const absoluto = Math.abs(Math.round(valorCentavos));
-  const somaPesos = entradas.reduce((acc, e) => acc + e.peso, 0);
 
-  const parciais = entradas.map((e) => {
-    const exato = (absoluto * e.peso) / somaPesos;
-    const inteiro = Math.floor(exato);
-    return { id: e.id, inteiro, resto: exato - inteiro };
+  // Evita overflow em float64 quando absoluto * peso > Number.MAX_SAFE_INTEGER
+  const escalaPeso = 1_000_000;
+  const pesosInt = entradas.map((e) => BigInt(Math.max(1, Math.round(e.peso * escalaPeso))));
+  const somaPesosInt = pesosInt.reduce((acc, p) => acc + p, 0n);
+  const absBig = BigInt(absoluto);
+
+  const parciais = entradas.map((e, idx) => {
+    const numerador = absBig * pesosInt[idx];
+    const inteiro = Number(numerador / somaPesosInt);
+    const resto = Number(numerador % somaPesosInt) / Number(somaPesosInt);
+    return { id: e.id, inteiro, resto };
   });
 
   const somaInteiros = parciais.reduce((acc, p) => acc + p.inteiro, 0);
@@ -364,7 +370,9 @@ export function calcularResumoEvento(
   const acertoMinimo = calcularAcertoMinimo(porParticipante);
 
   const mediaPorPessoa =
-    participantes.length > 0 ? deCentavos(Math.round(totalCentavos / participantes.length)) : 0;
+    participantesUnicos.length > 0
+      ? deCentavos(Math.round(totalCentavos / participantesUnicos.length))
+      : 0;
 
   const totalPrevistoCentavos = totalCentavos + totalPendenteCentavos;
 

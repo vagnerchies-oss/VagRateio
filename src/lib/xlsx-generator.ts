@@ -116,8 +116,10 @@ export function sanitizarCelula(valor: string): string {
 }
 
 function escapeXml(str: string): string {
-  return str
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+  const s = str as unknown as { toWellFormed?: () => string };
+  const bemFormada = typeof s.toWellFormed === 'function' ? s.toWellFormed() : str;
+  return bemFormada
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
