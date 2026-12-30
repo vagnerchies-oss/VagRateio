@@ -35,6 +35,10 @@ export function ModalDespesa({
   onFechar,
 }: ModalDespesaProps) {
   const todosIds = participantes.map((p) => p.id);
+  const idsSemCotaFixa = participantes
+    .filter((p) => !(p.cota_fixa && p.cota_fixa > 0))
+    .map((p) => p.id);
+  const idsPadraoRateio = idsSemCotaFixa.length > 0 ? idsSemCotaFixa : todosIds;
 
   const [status, setStatus] = useState<StatusDespesa>(
     despesaInicial?.status ?? 'paga'
@@ -66,7 +70,7 @@ export function ModalDespesa({
             unidade: 'UN',
             valor_unitario: 0,
             valor_total: 0,
-            participantes_ids: [...todosIds],
+            participantes_ids: [...idsPadraoRateio],
           },
         ]
   );
@@ -131,7 +135,7 @@ export function ModalDespesa({
         unidade: 'UN',
         valor_unitario: 0,
         valor_total: 0,
-        participantes_ids: [...todosIds],
+        participantes_ids: [...idsPadraoRateio],
       },
     ]);
   };

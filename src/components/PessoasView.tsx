@@ -72,6 +72,7 @@ export function PessoasView({
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [editNome, setEditNome] = useState('');
   const [editPix, setEditPix] = useState('');
+  const [editCotaFixa, setEditCotaFixa] = useState(0);
   const [erroEdicao, setErroEdicao] = useState('');
 
   // Form de adiantamento (suporta múltiplas origens)
@@ -228,6 +229,7 @@ export function PessoasView({
     setEditandoId(p.id);
     setEditNome(p.nome);
     setEditPix(p.chave_pix ?? '');
+    setEditCotaFixa(p.cota_fixa ?? 0);
     setErroEdicao('');
   };
 
@@ -235,6 +237,7 @@ export function PessoasView({
     setEditandoId(null);
     setEditNome('');
     setEditPix('');
+    setEditCotaFixa(0);
     setErroEdicao('');
   };
 
@@ -258,6 +261,7 @@ export function PessoasView({
       ...participante,
       nome: nomeLimpo,
       chave_pix: editPix.trim() || undefined,
+      cota_fixa: editCotaFixa > 0 ? editCotaFixa : undefined,
     });
     cancelarEdicao();
   };
@@ -573,6 +577,33 @@ export function PessoasView({
                       </div>
                     </div>
 
+                    <div>
+                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">
+                        Cota fixa no rateio geral (opcional — ex.: R$ 500,00)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <div className="w-44">
+                          <CurrencyInput
+                            value={editCotaFixa}
+                            onChange={setEditCotaFixa}
+                            className="text-xs py-1.5"
+                          />
+                        </div>
+                        {editCotaFixa > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setEditCotaFixa(0)}
+                            className="text-[10px] text-rose-400 hover:underline"
+                          >
+                            Remover cota fixa
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Fica fora do rateio geral por padrão e o valor fixo é abatido igualmente dos demais. Itens marcados individualmente para esta pessoa somam à parte.
+                      </p>
+                    </div>
+
                     {erroEdicao && <p className="text-xs text-rose-400">{erroEdicao}</p>}
 
                     <div className="flex justify-end gap-2">
@@ -600,7 +631,14 @@ export function PessoasView({
                   className="rounded-xl bg-slate-900/80 border border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
-                    <p className="font-semibold text-sm text-white truncate">{p.nome}</p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-semibold text-sm text-white truncate">{p.nome}</p>
+                      {p.cota_fixa && p.cota_fixa > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 font-mono text-[9px] font-semibold text-violet-300 tabular-nums shrink-0">
+                          Cota fixa: {formatarBRL(p.cota_fixa)}
+                        </span>
+                      )}
+                    </div>
                     {p.chave_pix && (
                       <p className="text-[11px] text-slate-400 font-mono truncate">
                         Pix: {p.chave_pix}

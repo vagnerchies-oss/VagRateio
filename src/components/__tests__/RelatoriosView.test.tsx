@@ -106,7 +106,7 @@ describe('RelatoriosView', () => {
     expect(screen.getByText('Total Pago')).toBeTruthy();
     expect(screen.getByText('Mercado')).toBeTruthy();
     expect(screen.getByText('Chopp')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: /Adiantamentos \(1\)/i })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /Adiantamentos Gerais \(1\)/i })).toBeTruthy();
     expect(screen.getByText('Acerto de Contas Sugerido')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Categorias & Itens' }));

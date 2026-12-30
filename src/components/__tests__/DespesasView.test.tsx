@@ -136,7 +136,7 @@ describe('DespesasView - despesas pendentes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Marcar como paga' }));
 
     await waitFor(() => {
-      expect(props.onMarcarDespesaPaga).toHaveBeenCalledWith(despesas[1]);
+      expect(props.onMarcarDespesaPaga).toHaveBeenCalledWith(despesas[1], false);
     });
   });
 
@@ -206,6 +206,35 @@ describe('DespesasView - despesas pendentes', () => {
         'p2',
         false
       );
+    });
+  });
+
+  it('pergunta se deve remover ou manter pagamentos parciais ao marcar como paga', async () => {
+    const adParcial: Adiantamento = {
+      id: 'ad-ana',
+      evento_id: 'ev1',
+      origem_id: 'p1',
+      destino_id: 'p2',
+      valor: 100,
+      data: '2026-12-29',
+      forma_pagamento: 'PIX',
+      despesa_id: 'd2',
+      observacoes: 'Ref.: Camisetas',
+      created_at: '2026-12-29T11:30:00Z',
+    };
+
+    const { props } = renderView({ adiantamentos: [adParcial] });
+
+    fireEvent.click(screen.getByText('Camisetas'));
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como paga' }));
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: /Paga com dinheiro do caixa \(remover parciais\)/i })
+    );
+
+    await waitFor(() => {
+      expect(props.onMarcarDespesaPaga).toHaveBeenCalledWith(despesas[1], true);
     });
   });
 });

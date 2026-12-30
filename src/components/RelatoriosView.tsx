@@ -693,22 +693,22 @@ export function RelatoriosView({
             </div>
           )}
 
-          {/* Tabela de Adiantamentos */}
+          {/* Tabela de Adiantamentos Gerais (caixa) */}
           <div className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300">
             <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-900/60 print:bg-slate-100 print:border-slate-300">
               <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200 print:text-slate-800">
-                Adiantamentos ({relAdiantamentos.lista.length})
+                Adiantamentos Gerais ({relAdiantamentos.gerais.length})
               </h2>
               <span className="text-[11px] text-teal-300 font-mono font-semibold tabular-nums print:text-teal-800">
-                Confirmado: {formatarBRL(relAdiantamentos.total)}
+                Confirmado: {formatarBRL(relAdiantamentos.total_gerais)}
                 {relAdiantamentos.total_previsto_centavos > 0
                   ? ` · Previsto: ${formatarBRL(relAdiantamentos.total_previsto)}`
                   : ''}
               </span>
             </div>
-            {relAdiantamentos.lista.length === 0 ? (
+            {relAdiantamentos.gerais.length === 0 ? (
               <p className="p-5 text-center text-xs text-slate-500">
-                Nenhum adiantamento registrado.
+                Nenhum adiantamento geral registrado.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -724,7 +724,7 @@ export function RelatoriosView({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70 print:divide-slate-200">
-                    {relAdiantamentos.lista.map((a) => (
+                    {relAdiantamentos.gerais.map((a) => (
                       <tr key={a.id} className="hover:bg-slate-800/20 print:hover:bg-transparent">
                         <td className="py-2.5 px-4 font-mono text-[11px] text-slate-400 whitespace-nowrap print:text-slate-600">
                           {formatarDataBR(a.data)}
@@ -765,7 +765,7 @@ export function RelatoriosView({
                         Total confirmado{relAdiantamentos.total_previsto_centavos > 0 ? ` (Previsto: ${formatarBRL(relAdiantamentos.total_previsto)})` : ''}
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums">
-                        {formatarBRL(relAdiantamentos.total)}
+                        {formatarBRL(relAdiantamentos.total_gerais)}
                       </td>
                     </tr>
                   </tfoot>
@@ -895,7 +895,17 @@ export function RelatoriosView({
                   </table>
                 </div>
                 <p className="px-4 py-2 border-t border-slate-800/70 text-[10px] text-slate-400 print:border-slate-300 print:text-black">
-                  Saldo = (Desp. pagas + Adiant. env.) − (Cota + Adiant. rec.). Despesas pendentes entram em <strong>Prev.</strong> até serem pagas.
+                  Saldo = (Desp. pagas + Adiant. env.) − (Cota + Adiant. rec.). Despesas pendentes entram em <strong>Prev. desp.</strong> até serem pagas.
+                  {resumo.por_participante.some((r) => r.cota_fixa_centavos > 0) && (
+                    <>
+                      {' '}Cotas fixas aplicadas:{' '}
+                      {resumo.por_participante
+                        .filter((r) => r.cota_fixa_centavos > 0)
+                        .map((r) => `${r.participante.nome} (${formatarBRL(r.cota_fixa)})`)
+                        .join(', ')}{' '}
+                      — abatidas igualmente dos demais.
+                    </>
+                  )}
                 </p>
               </div>
 
@@ -1241,12 +1251,20 @@ export function RelatoriosView({
           </div>
 
           <div className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300">
-            <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 text-xs font-bold uppercase tracking-wider text-slate-200 print:bg-slate-100 print:border-slate-300 print:text-slate-800">
-              Lançamentos ({relAdiantamentos.lista.length})
+            <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between gap-2 print:bg-slate-100 print:border-slate-300">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-200 print:text-slate-800">
+                Adiantamentos Gerais ({relAdiantamentos.gerais.length})
+              </span>
+              <span className="text-[11px] font-mono text-teal-300 tabular-nums print:text-black">
+                Confirmado: {formatarBRL(relAdiantamentos.total_gerais)}
+                {relAdiantamentos.total_previsto_centavos > 0
+                  ? ` · Previsto: ${formatarBRL(relAdiantamentos.total_previsto)}`
+                  : ''}
+              </span>
             </div>
-            {relAdiantamentos.lista.length === 0 ? (
+            {relAdiantamentos.gerais.length === 0 ? (
               <p className="p-6 text-center text-xs text-slate-500">
-                Nenhum adiantamento registrado.
+                Nenhum adiantamento geral registrado.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -1256,12 +1274,13 @@ export function RelatoriosView({
                       <th className="py-2.5 px-4 font-semibold">Data</th>
                       <th className="py-2.5 px-3 font-semibold">Origem → Destino</th>
                       <th className="py-2.5 px-3 font-semibold">Motivo / Referência</th>
+                      <th className="py-2.5 px-3 font-semibold">Situação</th>
                       <th className="py-2.5 px-3 font-semibold">Forma</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Valor</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70 print:divide-slate-200">
-                    {relAdiantamentos.lista.map((a) => (
+                    {relAdiantamentos.gerais.map((a) => (
                       <tr key={a.id}>
                         <td className="py-2.5 px-4 font-mono text-[11px] text-slate-400 whitespace-nowrap print:text-slate-600">
                           {formatarDataBR(a.data)}
@@ -1276,6 +1295,81 @@ export function RelatoriosView({
                             <span className="text-slate-600 italic print:text-slate-400">—</span>
                           )}
                         </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`text-[10px] font-semibold uppercase tracking-wide ${
+                              a.status === 'previsto'
+                                ? 'text-amber-300 print:text-black'
+                                : 'text-emerald-400 print:text-black'
+                            }`}
+                          >
+                            {a.status === 'previsto' ? 'Previsto' : 'Confirmado'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap print:text-slate-600">
+                          {a.forma_pagamento}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono font-bold text-white tabular-nums whitespace-nowrap print:text-slate-900">
+                          {formatarBRL(a.valor)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-slate-700 bg-slate-900/40 font-semibold text-slate-200 print:border-slate-400 print:bg-slate-50 print:text-slate-900">
+                      <td colSpan={5} className="py-2.5 px-4 text-right text-[11px] uppercase tracking-wider text-slate-400 print:text-slate-600">
+                        Total confirmado{relAdiantamentos.total_previsto_centavos > 0 ? ` (Previsto: ${formatarBRL(relAdiantamentos.total_previsto)})` : ''}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums">
+                        {formatarBRL(relAdiantamentos.total_gerais)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {relAdiantamentos.parciais_despesas.length > 0 && (
+            <div className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300">
+              <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex flex-wrap items-center justify-between gap-2 print:bg-slate-100 print:border-slate-300">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-200 print:text-slate-800">
+                    Pagamentos parciais de despesas pendentes ({relAdiantamentos.parciais_despesas.length})
+                  </span>
+                  <p className="text-[10px] text-slate-400 mt-0.5 print:text-slate-600">
+                    Registrados via botão &ldquo;Já pagou&rdquo; nas despesas em aberto; exibidos à parte para não se confundirem com adiantamentos de caixa.
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-slate-300 tabular-nums print:text-black">
+                  Total: {formatarBRL(relAdiantamentos.total_parciais)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-400 print:border-slate-300 print:text-slate-600">
+                      <th className="py-2.5 px-4 font-semibold">Data</th>
+                      <th className="py-2.5 px-3 font-semibold">Origem → Destino</th>
+                      <th className="py-2.5 px-3 font-semibold">Despesa vinculada</th>
+                      <th className="py-2.5 px-3 font-semibold">Forma</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70 print:divide-slate-200">
+                    {relAdiantamentos.parciais_despesas.map((a) => (
+                      <tr key={a.id}>
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-400 whitespace-nowrap print:text-slate-600">
+                          {formatarDataBR(a.data)}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-white whitespace-nowrap print:text-slate-900">
+                          {a.origem_nome}{' '}
+                          <ArrowRight className="inline w-3 h-3 text-slate-500 mx-0.5" />{' '}
+                          {a.destino_nome}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-200 print:text-slate-800">
+                          {a.despesa_nome || a.observacoes || '—'}
+                        </td>
                         <td className="py-2.5 px-3 text-slate-400 whitespace-nowrap print:text-slate-600">
                           {a.forma_pagamento}
                         </td>
@@ -1288,17 +1382,17 @@ export function RelatoriosView({
                   <tfoot>
                     <tr className="border-t border-slate-700 bg-slate-900/40 font-semibold text-slate-200 print:border-slate-400 print:bg-slate-50 print:text-slate-900">
                       <td colSpan={4} className="py-2.5 px-4 text-right text-[11px] uppercase tracking-wider text-slate-400 print:text-slate-600">
-                        Total
+                        Total parcial
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums">
-                        {formatarBRL(relAdiantamentos.total)}
+                        {formatarBRL(relAdiantamentos.total_parciais)}
                       </td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </section>
       )}
 

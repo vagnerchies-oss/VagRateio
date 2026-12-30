@@ -164,7 +164,13 @@ export function App() {
     await recarregarEvento(d.evento_id);
   };
 
-  const handleMarcarDespesaPaga = async (d: Despesa) => {
+  const handleMarcarDespesaPaga = async (d: Despesa, removerParciais: boolean = false) => {
+    if (removerParciais) {
+      const vinculados = adiantamentos.filter((a) => a.despesa_id === d.id);
+      for (const ad of vinculados) {
+        await excluirAdiantamento(ad.id, d.evento_id);
+      }
+    }
     await salvarDespesa({
       ...d,
       status: 'paga',

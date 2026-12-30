@@ -30,7 +30,7 @@ interface DespesasViewProps {
   encerrado: boolean;
   onNovaDespesa: () => void;
   onEditarDespesa: (despesa: Despesa) => void;
-  onMarcarDespesaPaga: (despesa: Despesa) => Promise<void>;
+  onMarcarDespesaPaga: (despesa: Despesa, removerParciais?: boolean) => Promise<void>;
   onTogglePagamentoParcial: (
     despesa: Despesa,
     participanteId: string,
@@ -65,6 +65,11 @@ export function DespesasView({
     src: string;
     titulo: string;
     nomeArquivo?: string;
+  } | null>(null);
+  const [confirmarPaga, setConfirmarPaga] = useState<{
+    despesa: Despesa;
+    qtdParciais: number;
+    totalParciais: number;
   } | null>(null);
 
   const mapaNome = useMemo(
@@ -566,7 +571,19 @@ export function DespesasView({
                                       onEditarDespesa({ ...d, status: 'paga' });
                                       return;
                                     }
-                                    await onMarcarDespesaPaga(d);
+                                    if (pagamentosVinculados.length > 0) {
+                                      const totalParciais = pagamentosVinculados.reduce(
+                                        (acc, a) => acc + a.valor,
+                                        0
+                                      );
+                                      setConfirmarPaga({
+                                        despesa: d,
+                                        qtdParciais: pagamentosVinculados.length,
+                                        totalParciais,
+                                      });
+                                      return;
+                                    }
+                                    await onMarcarDespesaPaga(d, false);
                                   }}
                                   className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-1"
                                 >
@@ -602,6 +619,87 @@ export function DespesasView({
             </div>
           )}
         </>
+      )}
+
+      {confirmarPaga && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setConfirmarPaga(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-confirmar-paga-titulo"
+            className="w-full max-w-md rounded-2xl bg-[#0c131f] border border-slate-700 p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3
+                id="modal-confirmar-paga-titulo"
+                className="text-base font-bold text-white"
+              >
+                Marcar &ldquo;{confirmarPaga.despesa.estabelecimento}&rdquo; como paga
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Esta despesa possui{' '}
+                <strong className="text-amber-300">
+                  {confirmarPaga.qtdParciais} pagamento(s) parcial(is)
+                </strong>{' '}
+                registrado(s) (total de{' '}
+                <strong className="font-mono text-white">
+                  {formatarBRL(confirmarPaga.totalParciais)}
+                </strong>
+                ). Como ela foi quitada?
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = confirmarPaga.despesa;
+                  setConfirmarPaga(null);
+                  await onMarcarDespesaPaga(target, true);
+                }}
+                className="w-full text-left px-3.5 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-100 text-xs transition-colors"
+              >
+                <span className="block font-bold">
+                  Paga com dinheiro do caixa (remover parciais)
+                </span>
+                <span className="block text-[11px] text-emerald-200/80 mt-0.5">
+                  Remove os {confirmarPaga.qtdParciais} registro(s) extras e mantém apenas os adiantamentos gerais (ex.: R$ 600,00).
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = confirmarPaga.despesa;
+                  setConfirmarPaga(null);
+                  await onMarcarDespesaPaga(target, false);
+                }}
+                className="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs transition-colors"
+              >
+                <span className="block font-bold">
+                  Manter pagamentos parciais (pagos por fora)
+                </span>
+                <span className="block text-[11px] text-slate-400 mt-0.5">
+                  Use se as pessoas realmente enviaram esse valor separado dos adiantamentos gerais.
+                </span>
+              </button>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmarPaga(null)}
+                className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {fotoModal && (

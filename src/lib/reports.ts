@@ -166,7 +166,13 @@ export interface RelatorioAdiantamentos {
   total: number;
   total_previsto_centavos: number;
   total_previsto: number;
+  total_gerais_centavos: number;
+  total_gerais: number;
+  total_parciais_centavos: number;
+  total_parciais: number;
   lista: AdiantamentoRelatorio[];
+  gerais: AdiantamentoRelatorio[];
+  parciais_despesas: AdiantamentoRelatorio[];
   por_pessoa: ResumoPessoaAdiantamento[];
 }
 
@@ -255,12 +261,27 @@ export function montarRelatorioAdiantamentos(
     };
   });
 
+  const gerais = lista.filter((a) => !a.despesa_id);
+  const parciaisDespesas = lista.filter((a) => Boolean(a.despesa_id));
+  const totalGeraisCentavos = gerais
+    .filter((a) => a.status !== 'previsto')
+    .reduce((acc, a) => acc + a.valor_centavos, 0);
+  const totalParciaisCentavos = parciaisDespesas
+    .filter((a) => a.status !== 'previsto')
+    .reduce((acc, a) => acc + a.valor_centavos, 0);
+
   return {
     total_centavos: totalCentavos,
     total: deCentavos(totalCentavos),
     total_previsto_centavos: totalPrevistoCentavos,
     total_previsto: deCentavos(totalPrevistoCentavos),
+    total_gerais_centavos: totalGeraisCentavos,
+    total_gerais: deCentavos(totalGeraisCentavos),
+    total_parciais_centavos: totalParciaisCentavos,
+    total_parciais: deCentavos(totalParciaisCentavos),
     lista,
+    gerais,
+    parciais_despesas: parciaisDespesas,
     por_pessoa: porPessoa,
   };
 }

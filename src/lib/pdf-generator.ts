@@ -394,19 +394,19 @@ export async function baixarRelatorioPdf(params: {
       y += 2;
     }
 
-    // Adiantamentos
-    y = tituloSecao(doc, `${numSecao++}. Adiantamentos (${relAd.lista.length})`, y);
-    if (relAd.lista.length === 0) {
+    // Adiantamentos Gerais (separados dos pagamentos parciais de despesas pendentes)
+    y = tituloSecao(doc, `${numSecao++}. Adiantamentos gerais (${relAd.gerais.length})`, y);
+    if (relAd.gerais.length === 0) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
-      doc.text('Nenhum adiantamento registrado.', 12, y + 3.5);
+      doc.text('Nenhum adiantamento geral registrado.', 12, y + 3.5);
       y += 8;
     } else {
       autoTable(doc, {
         ...ESTILO_TABELA_PB,
         startY: y,
         head: [['Data', 'Origem -> Destino', 'Motivo / Referência', 'Situação', 'Forma', 'Valor']],
-        body: relAd.lista.map((a) => [
+        body: relAd.gerais.map((a) => [
           formatarDataBR(a.data),
           `${a.origem_nome} -> ${a.destino_nome}`,
           a.observacoes ?? '—',
@@ -416,14 +416,15 @@ export async function baixarRelatorioPdf(params: {
         ]),
         foot: [
           [
-            '',
-            '',
-            '',
-            relAd.total_previsto_centavos > 0
-              ? `Prev.: ${formatarBRL(relAd.total_previsto)}`
-              : '',
-            'Confirmado',
-            formatarBRL(relAd.total),
+            {
+              content:
+                relAd.total_previsto_centavos > 0
+                  ? `Total confirmado (Previsto: ${formatarBRL(relAd.total_previsto)})`
+                  : 'Total confirmado',
+              colSpan: 5,
+              styles: { halign: 'right' },
+            },
+            formatarBRL(relAd.total_gerais),
           ],
         ],
         columnStyles: {
@@ -601,25 +602,78 @@ export async function baixarRelatorioPdf(params: {
     });
     y = getLastY(doc, y) + 8;
 
-    y = tituloSecao(doc, `Lançamentos (${relAd.lista.length})`, y);
-    autoTable(doc, {
-      ...ESTILO_TABELA_PB,
-      startY: y,
-      head: [['Data', 'Origem → Destino', 'Motivo / Referência', 'Forma', 'Valor']],
-      body: relAd.lista.map((a) => [
-        formatarDataBR(a.data),
-        `${a.origem_nome} -> ${a.destino_nome}`,
-        a.observacoes ?? '—',
-        a.forma_pagamento,
-        formatarBRL(a.valor),
-      ]),
-      foot: [['', '', '', 'Total', formatarBRL(relAd.total)]],
-      columnStyles: {
-        0: { cellWidth: 22 },
-        3: { cellWidth: 22 },
-        4: { halign: 'right', cellWidth: 28 },
-      },
-    });
+    y = tituloSecao(doc, `Adiantamentos gerais (${relAd.gerais.length})`, y);
+    if (relAd.gerais.length === 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text('Nenhum adiantamento geral registrado.', 12, y + 3.5);
+      y += 8;
+    } else {
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Data', 'Origem -> Destino', 'Motivo / Referência', 'Situação', 'Forma', 'Valor']],
+        body: relAd.gerais.map((a) => [
+          formatarDataBR(a.data),
+          `${a.origem_nome} -> ${a.destino_nome}`,
+          a.observacoes ?? '—',
+          a.status === 'previsto' ? 'Previsto' : 'Confirmado',
+          a.forma_pagamento,
+          formatarBRL(a.valor),
+        ]),
+        foot: [
+          [
+            {
+              content:
+                relAd.total_previsto_centavos > 0
+                  ? `Total confirmado (Previsto: ${formatarBRL(relAd.total_previsto)})`
+                  : 'Total confirmado',
+              colSpan: 5,
+              styles: { halign: 'right' },
+            },
+            formatarBRL(relAd.total_gerais),
+          ],
+        ],
+        columnStyles: {
+          0: { cellWidth: 19 },
+          3: { cellWidth: 19 },
+          4: { cellWidth: 18 },
+          5: { halign: 'right', cellWidth: 24 },
+        },
+      });
+      y = getLastY(doc, y) + 8;
+    }
+
+    if (relAd.parciais_despesas.length > 0) {
+      y = tituloSecao(
+        doc,
+        `Pagamentos parciais de despesas pendentes (${relAd.parciais_despesas.length})`,
+        y
+      );
+      autoTable(doc, {
+        ...ESTILO_TABELA_PB,
+        startY: y,
+        head: [['Data', 'Origem -> Destino', 'Despesa vinculada', 'Forma', 'Valor']],
+        body: relAd.parciais_despesas.map((a) => [
+          formatarDataBR(a.data),
+          `${a.origem_nome} -> ${a.destino_nome}`,
+          a.despesa_nome ?? a.observacoes ?? '—',
+          a.forma_pagamento,
+          formatarBRL(a.valor),
+        ]),
+        foot: [
+          [
+            { content: 'Total parcial', colSpan: 4, styles: { halign: 'right' } },
+            formatarBRL(relAd.total_parciais),
+          ],
+        ],
+        columnStyles: {
+          0: { cellWidth: 22 },
+          3: { cellWidth: 22 },
+          4: { halign: 'right', cellWidth: 28 },
+        },
+      });
+    }
   } else if (tipo === 'pendentes') {
     const relPend = montarRelatorioPendentes(despesas);
     y = tituloSecao(doc, `Total Pendente: ${formatarBRL(relPend.total)}`, y) + 3.5;

@@ -247,8 +247,37 @@ export function calcularResumoEvento(
     recMap.set(ad.destino_id, (recMap.get(ad.destino_id) ?? 0) + valorCents);
   }
 
+  // Aplica cotas fixas (Opção A: soma fixa para quem contribui com valor fixo e abate
+  // exatamente o mesmo montante dos demais participantes, mantendo somaSaldos === 0).
+  const cotaFixaMap = new Map<string, number>();
+  const abatimentoMap = new Map<string, number>();
+  const regularesIds = participantesUnicos
+    .filter((p) => !(p.cota_fixa && paraCentavos(p.cota_fixa) > 0))
+    .map((p) => p.id);
+
+  if (regularesIds.length > 0) {
+    let somaFixasCents = 0;
+    for (const p of participantesUnicos) {
+      const fixaCents = p.cota_fixa ? paraCentavos(p.cota_fixa) : 0;
+      if (fixaCents > 0) {
+        cotaFixaMap.set(p.id, fixaCents);
+        cotaMap.set(p.id, (cotaMap.get(p.id) ?? 0) + fixaCents);
+        somaFixasCents += fixaCents;
+      }
+    }
+    if (somaFixasCents > 0) {
+      const descontos = dividirCentavosExato(-somaFixasCents, regularesIds);
+      for (const [pid, descCents] of descontos.entries()) {
+        abatimentoMap.set(pid, descCents);
+        cotaMap.set(pid, (cotaMap.get(pid) ?? 0) + descCents);
+      }
+    }
+  }
+
   const porParticipante: ResumoParticipante[] = participantesUnicos.map((p) => {
     const cotaCents = cotaMap.get(p.id) ?? 0;
+    const cotaFixaCents = cotaFixaMap.get(p.id) ?? 0;
+    const abatCents = abatimentoMap.get(p.id) ?? 0;
     const cotaPendenteCents = cotaPendenteMap.get(p.id) ?? 0;
     const pagosCents = pagosMap.get(p.id) ?? 0;
     const envCents = envMap.get(p.id) ?? 0;
@@ -260,6 +289,10 @@ export function calcularResumoEvento(
       participante: p,
       cota_centavos: cotaCents,
       cota: deCentavos(cotaCents),
+      cota_fixa_centavos: cotaFixaCents,
+      cota_fixa: deCentavos(cotaFixaCents),
+      abatimento_cota_fixa_centavos: abatCents,
+      abatimento_cota_fixa: deCentavos(abatCents),
       cota_pendente_centavos: cotaPendenteCents,
       cota_pendente: deCentavos(cotaPendenteCents),
       despesas_pagas_centavos: pagosCents,

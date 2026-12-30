@@ -158,6 +158,11 @@ describe('reports', () => {
     ];
     const rel = montarRelatorioAdiantamentos(participantes, adComMotivo, despesas);
     expect(rel.total).toBe(90);
+    expect(rel.total_gerais).toBe(40);
+    expect(rel.gerais).toHaveLength(2);
+    expect(rel.total_parciais).toBe(50);
+    expect(rel.parciais_despesas).toHaveLength(1);
+    expect(rel.parciais_despesas[0].despesa_nome).toBe('Camisetas');
     // Ordenação: 'Adiantamento hospedagem' → 'Ref.: Camisetas' → sem motivo (no final)
     expect(rel.lista[0].observacoes).toBe('Adiantamento hospedagem');
     expect(rel.lista[0].origem_nome).toBe('Beto');

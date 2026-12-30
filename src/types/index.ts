@@ -54,6 +54,7 @@ export interface Participante {
   evento_id: string;
   nome: string;
   chave_pix?: string;
+  cota_fixa?: number; // opcional: contribuição fixa no rateio geral (abatida dos demais)
   created_at: string;
 }
 
@@ -109,6 +110,10 @@ export interface ResumoParticipante {
   participante: Participante;
   cota_centavos: number;
   cota: number;
+  cota_fixa_centavos: number;
+  cota_fixa: number;
+  abatimento_cota_fixa_centavos: number;
+  abatimento_cota_fixa: number;
   cota_pendente_centavos: number;
   cota_pendente: number;
   despesas_pagas_centavos: number;

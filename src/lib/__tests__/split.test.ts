@@ -640,4 +640,83 @@ describe('dividirCentavosPorPeso', () => {
     expect(saldoDe(resumoConf, 'ricardo')).toBe(600);
     expect(saldoDe(resumoConf, 'marcio')).toBe(-600);
   });
+
+  it('Cota fixa (Opção A): Tiago paga R$ 500 fixos abatidos dos demais + extras individuais', () => {
+    const participantes: Participante[] = [
+      p('marcio', 'Marcio'),
+      p('vagner', 'Vagner'),
+      p('alemao', 'Alemão'),
+      p('ricardo', 'Ricardo'),
+      p('alexandre', 'Alexandre'),
+      p('ronirio', 'Ronirio'),
+      { ...p('tiago', 'Tiago'), cota_fixa: 500 },
+    ];
+    const seisIds = ['marcio', 'vagner', 'alemao', 'ricardo', 'alexandre', 'ronirio'];
+
+    const despesas: Despesa[] = [
+      {
+        id: 'd-mercado',
+        evento_id: 'ev1',
+        pagador_id: 'marcio',
+        status: 'paga',
+        estabelecimento: 'Supermercado',
+        data_despesa: '2026-12-30',
+        forma_pagamento: 'PIX',
+        valor_total: 1100, // 1100 - 500 (Tiago) = 600 / 6 = 100 cada!
+        origem: 'manual',
+        created_at: '2026-12-30T00:00:00Z',
+        updated_at: '2026-12-30T00:00:00Z',
+        itens: [
+          {
+            id: 'i-merc',
+            descricao: 'Compras gerais',
+            categoria: 'Alimentação',
+            quantidade: 1,
+            unidade: 'UN',
+            valor_unitario: 1100,
+            valor_total: 1100,
+            participantes_ids: seisIds,
+          },
+        ],
+      },
+      {
+        id: 'd-extra-tiago',
+        evento_id: 'ev1',
+        pagador_id: 'marcio',
+        status: 'paga',
+        estabelecimento: 'Camiseta Tiago',
+        data_despesa: '2026-12-30',
+        forma_pagamento: 'PIX',
+        valor_total: 95,
+        origem: 'manual',
+        created_at: '2026-12-30T00:01:00Z',
+        updated_at: '2026-12-30T00:01:00Z',
+        itens: [
+          {
+            id: 'i-cam-t',
+            descricao: 'Camiseta extra',
+            categoria: 'Outros',
+            quantidade: 1,
+            unidade: 'UN',
+            valor_unitario: 95,
+            valor_total: 95,
+            participantes_ids: ['tiago'],
+          },
+        ],
+      },
+    ];
+
+    const resumo = calcularResumoEvento(participantes, despesas, []);
+    expect(resumo.invariante_ok).toBe(true);
+    const tiago = resumo.por_participante.find((r) => r.participante.id === 'tiago')!;
+    const vagner = resumo.por_participante.find((r) => r.participante.id === 'vagner')!;
+    // Tiago: 500 (fixa) + 95 (extra camiseta) = 595
+    expect(tiago.cota_fixa).toBe(500);
+    expect(tiago.cota).toBe(595);
+    expect(tiago.saldo).toBe(-595);
+    // Outros 6: (1100 - 500) / 6 = 100 cada (com abatimento exato de -83.33/-83.34)
+    expect(vagner.abatimento_cota_fixa_centavos).toBeLessThan(0);
+    const somaCotas = resumo.por_participante.reduce((acc, r) => acc + r.cota_centavos, 0);
+    expect(somaCotas).toBe(119500);
+  });
 });

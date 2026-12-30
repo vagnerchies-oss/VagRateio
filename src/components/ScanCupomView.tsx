@@ -61,6 +61,10 @@ export function ScanCupomView({
   onConcluido,
 }: ScanCupomViewProps) {
   const todosIds = participantes.map((p) => p.id);
+  const idsSemCotaFixa = participantes
+    .filter((p) => !(p.cota_fixa && p.cota_fixa > 0))
+    .map((p) => p.id);
+  const idsPadraoRateio = idsSemCotaFixa.length > 0 ? idsSemCotaFixa : todosIds;
   const cameraRef = useRef<HTMLInputElement>(null);
   const galeriaRef = useRef<HTMLInputElement>(null);
 
@@ -152,7 +156,7 @@ export function ScanCupomView({
           unidade: item.unidade,
           valor_unitario: item.valor_unitario,
           valor_total: item.valor_total,
-          participantes_ids: [...todosIds],
+          participantes_ids: [...idsPadraoRateio],
         }))
       );
     } catch (err) {
@@ -701,7 +705,7 @@ export function ScanCupomView({
                     unidade: 'UN',
                     valor_unitario: 0,
                     valor_total: 0,
-                    participantes_ids: [...todosIds],
+                    participantes_ids: [...idsPadraoRateio],
                   },
                 ])
               }

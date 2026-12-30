@@ -372,6 +372,16 @@ export function ResumoView({
                     </p>
                     <p className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5 font-mono tabular-nums">
                       <span>Cota: {formatarBRL(r.cota)}</span>
+                      {r.cota_fixa_centavos > 0 && (
+                        <span className="text-violet-300">
+                          Cota fixa: {formatarBRL(r.cota_fixa)}
+                        </span>
+                      )}
+                      {r.abatimento_cota_fixa_centavos < 0 && (
+                        <span className="text-emerald-300">
+                          Abat. fixa: {formatarBRL(r.abatimento_cota_fixa)}
+                        </span>
+                      )}
                       <span>Pagou: {formatarBRL(r.despesas_pagas)}</span>
                       {r.adiantamentos_enviados_centavos > 0 && (
                         <span>Adiantou: {formatarBRL(r.adiantamentos_enviados)}</span>
