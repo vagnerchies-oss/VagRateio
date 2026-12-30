@@ -174,7 +174,14 @@ describe('DespesasView - despesas pendentes', () => {
 
     // Expande a despesa das camisetas (responsável: João p2)
     fireEvent.click(screen.getByText('Camisetas'));
-    expect(screen.getByText(/Quem já pagou \(1\/2\)/i)).toBeTruthy();
+    const toggleQuemPagou = screen.getByRole('button', { name: /Quem já pagou \(1\/2\)/i });
+    expect(toggleQuemPagou).toBeTruthy();
+
+    // Minimizada por padrão: botões das pessoas ainda não aparecem
+    expect(screen.queryByRole('button', { name: 'Desfazer pagamento de Ana' })).toBeNull();
+
+    // Abre a lista de quem já pagou
+    fireEvent.click(toggleQuemPagou);
 
     // Desfaz pagamento de Ana
     fireEvent.click(screen.getByRole('button', { name: 'Desfazer pagamento de Ana' }));

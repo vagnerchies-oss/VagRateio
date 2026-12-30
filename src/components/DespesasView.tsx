@@ -59,6 +59,7 @@ export function DespesasView({
   const [filtroCategoria, setFiltroCategoria] = useState('todas');
   const [filtroStatus, setFiltroStatus] = useState<'todas' | 'pagas' | 'pendentes'>('todas');
   const [expandidaId, setExpandidaId] = useState<string | null>(null);
+  const [pagamentosAbertos, setPagamentosAbertos] = useState<Record<string, boolean>>({});
   const [destinoEscolhido, setDestinoEscolhido] = useState<Record<string, string>>({});
   const [fotoModal, setFotoModal] = useState<{
     src: string;
@@ -377,18 +378,37 @@ export function DespesasView({
                           );
                         })}
 
-                        {ehPendente && totalParticipantesCota > 0 && (
+                        {ehPendente && totalParticipantesCota > 0 && (() => {
+                          const listaPagamentosAberta = Boolean(pagamentosAbertos[d.id]);
+                          return (
                           <div className="mt-2 pt-3 border-t border-slate-800/80 space-y-2.5">
-                            <div className="flex items-center justify-between gap-2 text-xs">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPagamentosAbertos((prev) => ({
+                                  ...prev,
+                                  [d.id]: !prev[d.id],
+                                }))
+                              }
+                              aria-expanded={listaPagamentosAberta}
+                              className="w-full flex items-center justify-between gap-2 text-xs hover:bg-slate-900/60 -mx-1 px-1 py-1 rounded-lg transition-colors"
+                            >
                               <span className="inline-flex items-center gap-1.5 font-semibold text-teal-300">
                                 <Wallet className="w-3.5 h-3.5" />
                                 Quem já pagou ({qtdPagosParcial}/{totalParticipantesCota})
                               </span>
-                              <span className="font-mono text-[11px] text-slate-300 tabular-nums">
-                                {formatarBRL(deCentavos(valorRecebidoCents))} /{' '}
-                                {formatarBRL(deCentavos(totalDespesaCents))}
+                              <span className="inline-flex items-center gap-2 font-mono text-[11px] text-slate-300 tabular-nums">
+                                <span>
+                                  {formatarBRL(deCentavos(valorRecebidoCents))} /{' '}
+                                  {formatarBRL(deCentavos(totalDespesaCents))}
+                                </span>
+                                {listaPagamentosAberta ? (
+                                  <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                                )}
                               </span>
-                            </div>
+                            </button>
 
                             <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                               <div
@@ -397,12 +417,14 @@ export function DespesasView({
                               />
                             </div>
 
-                            <p className="text-[10px] text-slate-400">
-                              Cada pagamento marcado gera automaticamente um adiantamento
-                              vinculado a esta despesa para não cobrar em dobro no acerto final.
-                            </p>
+                            {listaPagamentosAberta && (
+                              <>
+                                <p className="text-[10px] text-slate-400">
+                                  Cada pagamento marcado gera automaticamente um adiantamento
+                                  vinculado a esta despesa para não cobrar em dobro no acerto final.
+                                </p>
 
-                            <div className="space-y-1.5">
+                                <div className="space-y-1.5">
                               {Array.from(cotasDespesa.entries()).map(([pid, cents]) => {
                                 const nomePessoa = mapaNome.get(pid) ?? '?';
                                 const valorCota = deCentavos(cents);
@@ -502,9 +524,12 @@ export function DespesasView({
                                   </div>
                                 );
                               })}
-                            </div>
+                                </div>
+                              </>
+                            )}
                           </div>
-                        )}
+                          );
+                        })()}
 
                         <div className="pt-2 flex flex-wrap justify-end gap-2">
                           {anexosDespesa.map((anexo, idx) => (

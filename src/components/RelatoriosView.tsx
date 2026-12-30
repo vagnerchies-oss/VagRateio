@@ -197,9 +197,193 @@ export function RelatoriosView({
         filtroPessoaId,
         incluirAnexos: subAtiva === 'geral' && incluirAnexosGeral,
       });
+    } catch (err) {
+      window.alert(
+        err instanceof Error
+          ? `Não foi possível gerar o PDF: ${err.message}`
+          : 'Não foi possível gerar o PDF.'
+      );
     } finally {
       setGerandoPdf(false);
     }
+  };
+
+  const renderizarAnexosAuditoria = (mostrarTituloSecao = false) => {
+    if (totalComprovantes === 0) {
+      return (
+        <div className="rounded-xl bg-[#0c131f] border border-slate-800 p-8 text-center text-xs text-slate-400 print:bg-white print:text-black">
+          Nenhum comprovante (imagem ou PDF) foi arquivado ainda. Anexe cupons, várias fotos ou comprovantes PIX em <strong>Despesas</strong>, <strong>Cupom</strong> ou <strong>Adiantamentos</strong>.
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-5">
+        {mostrarTituloSecao && (
+          <div className="border-t border-slate-800 pt-4 print:border-black">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200 print:text-black">
+              Anexos e Comprovantes ({totalComprovantes})
+            </h2>
+          </div>
+        )}
+
+        {anexosDespesas.length > 0 && (
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 print:text-black">
+              Anexos de Despesas ({anexosDespesas.length})
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {anexosDespesas.map(({ despesa: d, anexo, indice, totalNoObjeto }) => {
+                const pagador = d.pagador_id
+                  ? mapaNome.get(d.pagador_id) ?? 'Desconhecido'
+                  : 'A definir';
+                const ehPdf = isPdfDataUrl(anexo.data_url);
+                const rotuloAnexo = `${labelTipoAnexo(anexo.tipo)}${
+                  totalNoObjeto > 1 ? ` (${indice}/${totalNoObjeto})` : ''
+                }`;
+                return (
+                  <article
+                    key={`${d.id}-${anexo.id}`}
+                    className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
+                  >
+                    <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 print:text-black">
+                          Despesa · {rotuloAnexo}
+                        </p>
+                        <h4 className="text-xs font-bold text-white truncate print:text-black">
+                          {d.estabelecimento}
+                        </h4>
+                        <p className="text-[10px] text-slate-400 mt-0.5 print:text-black">
+                          {formatarDataBR(d.data_despesa)} ·{' '}
+                          {d.status === 'pendente' ? 'Resp.' : 'Pago por'}: {pagador} ·{' '}
+                          {d.status === 'pendente' ? 'Pendente' : 'Paga'}
+                        </p>
+                      </div>
+                      <span className="font-mono font-bold text-xs text-white tabular-nums shrink-0 print:text-black">
+                        {formatarBRL(d.valor_total)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFotoModal({
+                          src: anexo.data_url,
+                          titulo: `Despesa: ${d.estabelecimento} — ${rotuloAnexo}`,
+                          nomeArquivo: anexo.nome,
+                        })
+                      }
+                      className="relative group block w-full bg-slate-950 p-4 print:bg-white"
+                      title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
+                    >
+                      {ehPdf ? (
+                        <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
+                          <FileText className="w-10 h-10 text-rose-400 print:text-black" />
+                          <span className="text-xs font-semibold truncate max-w-full">
+                            {anexo.nome}
+                          </span>
+                          <span className="text-[10px] text-cyan-300 print:hidden">
+                            Toque para visualizar ou baixar
+                          </span>
+                        </div>
+                      ) : (
+                        <>
+                          <img
+                            src={anexo.data_url}
+                            alt={`${rotuloAnexo} - ${d.estabelecimento}`}
+                            className="w-full max-h-80 object-contain mx-auto rounded"
+                          />
+                          <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
+                            <ZoomIn className="w-6 h-6 text-white" />
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {anexosAdiantamentos.length > 0 && (
+          <div className="space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-300 print:text-black">
+              Anexos de Adiantamentos ({anexosAdiantamentos.length})
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {anexosAdiantamentos.map(({ adiantamento: a, anexo, indice, totalNoObjeto }) => {
+                const origem = mapaNome.get(a.origem_id) ?? '?';
+                const destino = mapaNome.get(a.destino_id) ?? '?';
+                const ehPdf = isPdfDataUrl(anexo.data_url);
+                const rotuloAnexo = `${labelTipoAnexo(anexo.tipo)}${
+                  totalNoObjeto > 1 ? ` (${indice}/${totalNoObjeto})` : ''
+                }`;
+                return (
+                  <article
+                    key={`${a.id}-${anexo.id}`}
+                    className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
+                  >
+                    <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-teal-400 print:text-black">
+                          Adiantamento · {rotuloAnexo}
+                        </p>
+                        <h4 className="text-xs font-bold text-white truncate print:text-black">
+                          {origem} → {destino}
+                        </h4>
+                        <p className="text-[10px] text-slate-400 mt-0.5 print:text-black">
+                          {formatarDataBR(a.data)} · {a.forma_pagamento}
+                          {a.observacoes ? ` · ${a.observacoes}` : ''}
+                        </p>
+                      </div>
+                      <span className="font-mono font-bold text-xs text-white tabular-nums shrink-0 print:text-black">
+                        {formatarBRL(a.valor)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFotoModal({
+                          src: anexo.data_url,
+                          titulo: `Adiantamento: ${origem} → ${destino} — ${rotuloAnexo}`,
+                          nomeArquivo: anexo.nome,
+                        })
+                      }
+                      className="relative group block w-full bg-slate-950 p-4 print:bg-white"
+                      title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
+                    >
+                      {ehPdf ? (
+                        <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
+                          <FileText className="w-10 h-10 text-rose-400 print:text-black" />
+                          <span className="text-xs font-semibold truncate max-w-full">
+                            {anexo.nome}
+                          </span>
+                          <span className="text-[10px] text-cyan-300 print:hidden">
+                            Toque para visualizar ou baixar
+                          </span>
+                        </div>
+                      ) : (
+                        <>
+                          <img
+                            src={anexo.data_url}
+                            alt={`${rotuloAnexo} - ${origem} para ${destino}`}
+                            className="w-full max-h-80 object-contain mx-auto rounded"
+                          />
+                          <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
+                            <ZoomIn className="w-6 h-6 text-white" />
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -756,6 +940,8 @@ export function RelatoriosView({
               </div>
             </div>
           )}
+
+          {incluirAnexosGeral && totalComprovantes > 0 && renderizarAnexosAuditoria(true)}
         </section>
       )}
 
@@ -1290,170 +1476,7 @@ export function RelatoriosView({
           <p className="text-xs text-slate-400 print:text-black">
             {totalComprovantes} anexo(s) arquivado(s) ({anexosDespesas.length} de despesa · {anexosAdiantamentos.length} de adiantamento).
           </p>
-
-          {totalComprovantes === 0 ? (
-            <div className="rounded-xl bg-[#0c131f] border border-slate-800 p-8 text-center text-xs text-slate-400 print:bg-white print:text-black">
-              Nenhum comprovante (imagem ou PDF) foi arquivado ainda. Anexe cupons, várias fotos ou comprovantes PIX em <strong>Despesas</strong>, <strong>Cupom</strong> ou <strong>Adiantamentos</strong>.
-            </div>
-          ) : (
-            <div className="space-y-5">
-              {anexosDespesas.length > 0 && (
-                <div className="space-y-3">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 print:text-black">
-                    Anexos de Despesas ({anexosDespesas.length})
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {anexosDespesas.map(({ despesa: d, anexo, indice, totalNoObjeto }) => {
-                      const pagador = d.pagador_id
-                        ? mapaNome.get(d.pagador_id) ?? 'Desconhecido'
-                        : 'A definir';
-                      const ehPdf = isPdfDataUrl(anexo.data_url);
-                      const rotuloAnexo = `${labelTipoAnexo(anexo.tipo)}${
-                        totalNoObjeto > 1 ? ` (${indice}/${totalNoObjeto})` : ''
-                      }`;
-                      return (
-                        <article
-                          key={`${d.id}-${anexo.id}`}
-                          className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
-                        >
-                          <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
-                            <div className="min-w-0">
-                              <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 print:text-black">
-                                Despesa · {rotuloAnexo}
-                              </p>
-                              <h3 className="text-xs font-bold text-white truncate print:text-black">
-                                {d.estabelecimento}
-                              </h3>
-                              <p className="text-[10px] text-slate-400 mt-0.5 print:text-black">
-                                {formatarDataBR(d.data_despesa)} ·{' '}
-                                {d.status === 'pendente' ? 'Resp.' : 'Pago por'}: {pagador} ·{' '}
-                                {d.status === 'pendente' ? 'Pendente' : 'Paga'}
-                              </p>
-                            </div>
-                            <span className="font-mono font-bold text-xs text-white tabular-nums shrink-0 print:text-black">
-                              {formatarBRL(d.valor_total)}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFotoModal({
-                                src: anexo.data_url,
-                                titulo: `Despesa: ${d.estabelecimento} — ${rotuloAnexo}`,
-                                nomeArquivo: anexo.nome,
-                              })
-                            }
-                            className="relative group block w-full bg-slate-950 p-4 print:bg-white"
-                            title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
-                          >
-                            {ehPdf ? (
-                              <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
-                                <FileText className="w-10 h-10 text-rose-400 print:text-black" />
-                                <span className="text-xs font-semibold truncate max-w-full">
-                                  {anexo.nome}
-                                </span>
-                                <span className="text-[10px] text-cyan-300 print:hidden">
-                                  Toque para visualizar ou baixar
-                                </span>
-                              </div>
-                            ) : (
-                              <>
-                                <img
-                                  src={anexo.data_url}
-                                  alt={`${rotuloAnexo} - ${d.estabelecimento}`}
-                                  className="w-full max-h-80 object-contain mx-auto rounded"
-                                />
-                                <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
-                                  <ZoomIn className="w-6 h-6 text-white" />
-                                </span>
-                              </>
-                            )}
-                          </button>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {anexosAdiantamentos.length > 0 && (
-                <div className="space-y-3">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 print:text-black">
-                    Anexos de Adiantamentos ({anexosAdiantamentos.length})
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {anexosAdiantamentos.map(({ adiantamento: a, anexo, indice, totalNoObjeto }) => {
-                      const origem = mapaNome.get(a.origem_id) ?? '?';
-                      const destino = mapaNome.get(a.destino_id) ?? '?';
-                      const ehPdf = isPdfDataUrl(anexo.data_url);
-                      const rotuloAnexo = `${labelTipoAnexo(anexo.tipo)}${
-                        totalNoObjeto > 1 ? ` (${indice}/${totalNoObjeto})` : ''
-                      }`;
-                      return (
-                        <article
-                          key={`${a.id}-${anexo.id}`}
-                          className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
-                        >
-                          <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
-                            <div className="min-w-0">
-                              <p className="text-[10px] font-semibold uppercase tracking-wider text-teal-400 print:text-black">
-                                Adiantamento · {rotuloAnexo}
-                              </p>
-                              <h3 className="text-xs font-bold text-white truncate print:text-black">
-                                {origem} → {destino}
-                              </h3>
-                              <p className="text-[10px] text-slate-400 mt-0.5 print:text-black">
-                                {formatarDataBR(a.data)} · {a.forma_pagamento}
-                                {a.observacoes ? ` · ${a.observacoes}` : ''}
-                              </p>
-                            </div>
-                            <span className="font-mono font-bold text-xs text-white tabular-nums shrink-0 print:text-black">
-                              {formatarBRL(a.valor)}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFotoModal({
-                                src: anexo.data_url,
-                                titulo: `Adiantamento: ${origem} → ${destino} — ${rotuloAnexo}`,
-                                nomeArquivo: anexo.nome,
-                              })
-                            }
-                            className="relative group block w-full bg-slate-950 p-4 print:bg-white"
-                            title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
-                          >
-                            {ehPdf ? (
-                              <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
-                                <FileText className="w-10 h-10 text-rose-400 print:text-black" />
-                                <span className="text-xs font-semibold truncate max-w-full">
-                                  {anexo.nome}
-                                </span>
-                                <span className="text-[10px] text-cyan-300 print:hidden">
-                                  Toque para visualizar ou baixar
-                                </span>
-                              </div>
-                            ) : (
-                              <>
-                                <img
-                                  src={anexo.data_url}
-                                  alt={`${rotuloAnexo} - ${origem} para ${destino}`}
-                                  className="w-full max-h-80 object-contain mx-auto rounded"
-                                />
-                                <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
-                                  <ZoomIn className="w-6 h-6 text-white" />
-                                </span>
-                              </>
-                            )}
-                          </button>
-                        </article>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
+          {renderizarAnexosAuditoria(false)}
         </section>
       )}
 
