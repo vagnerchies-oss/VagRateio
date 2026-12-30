@@ -31,7 +31,7 @@ export const CATEGORIAS_EVENTO: readonly CategoriaInfo[] = [
     palavrasChave: [
       'agua', 'água', 'refri', 'refrigerante', 'coca', 'guarana', 'guaraná', 'pepsi', 'fanta',
       'sprite', 'suco', 'tonica', 'tônica', 'energetico', 'energético', 'red bull', 'monster',
-      'gelo', 'cafe', 'café', 'cha', 'chá', 'leite', 'isotonico', 'isotônico', 'h2oh',
+      'gelo', 'isotonico', 'isotônico', 'h2oh', 'gatorade', 'powerade', 'soda', 'schweppes',
     ],
   },
   {
@@ -47,13 +47,25 @@ export const CATEGORIAS_EVENTO: readonly CategoriaInfo[] = [
     nome: 'Alimentação',
     cor: '#10b981',
     palavrasChave: [
-      'pao', 'pão', 'queijo', 'mussarela', 'presunto', 'salame', 'frios', 'hortifruti', 'alface',
-      'tomate', 'cebola', 'alho', 'batata', 'mandioca', 'limao', 'limão', 'fruta', 'banana',
-      'maca', 'maçã', 'uva', 'laranja', 'abacaxi', 'arroz', 'feijao', 'feijão', 'macarrao',
-      'farofa', 'azeite', 'oleo', 'óleo', 'sal', 'tempero', 'molho', 'maionese', 'ketchup',
+      'pao', 'pão', 'paes', 'pães', 'paozinho', 'pãozinho', 'torrada', 'bisnaguinha', 'broa',
+      'croissant', 'ovo', 'ovos', 'leite', 'cafe', 'café', 'cha', 'chá', 'achocolatado',
+      'nescau', 'toddy', 'cappuccino', 'acucar', 'açúcar', 'adocante', 'adoçante', 'mel',
+      'geleia', 'pimenta', 'pimentao', 'pimentão', 'paprica', 'páprica', 'oregano', 'orégano',
+      'cominho', 'colorau', 'curcuma', 'cúrcuma', 'louro', 'salsinha', 'cebolinha', 'coentro',
+      'manjericao', 'manjericão', 'vinagre', 'shoyu', 'queijo', 'mussarela', 'mucarela',
+      'presunto', 'salame', 'mortadela', 'peito de peru', 'frios', 'requeijao', 'requeijão',
+      'iogurte', 'nata', 'creme de leite', 'leite condensado', 'ricota', 'parmesao', 'parmesão',
+      'provolone', 'cheddar', 'hortifruti', 'alface', 'rucula', 'rúcula', 'tomate', 'cebola',
+      'alho', 'batata', 'mandioca', 'aipim', 'cenoura', 'beterraba', 'abobrinha', 'pepino',
+      'limao', 'limão', 'fruta', 'banana', 'maca', 'maçã', 'uva', 'laranja', 'abacaxi',
+      'melancia', 'melao', 'melão', 'morango', 'mamao', 'mamão', 'manga', 'arroz', 'feijao',
+      'feijão', 'macarrao', 'macarrão', 'espaguete', 'massa', 'lasanha', 'nhoque', 'farinha',
+      'farofa', 'fuba', 'fubá', 'aveia', 'granola', 'tapioca', 'polvilho', 'fermento',
+      'amido', 'maizena', 'cuscuz', 'azeite', 'oleo', 'óleo', 'sal', 'tempero', 'caldo',
+      'molho', 'extrato', 'ervilha', 'milho', 'palmito', 'azeitona', 'maionese', 'ketchup',
       'mostarda', 'manteiga', 'margarina', 'pizza', 'lanche', 'restaurante', 'janta', 'almoco',
       'almoço', 'cafe da manha', 'padaria', 'mercado', 'salgadinho', 'amendoim', 'castanha',
-      'carvao', 'carvão',
+      'carvao', 'carvão', 'atum', 'sardinha', 'pastel', 'coxinha', 'esfiha', 'empada',
     ],
   },
   {
@@ -132,6 +144,8 @@ function normalizarTexto(texto: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[_/.,;:()-]+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
