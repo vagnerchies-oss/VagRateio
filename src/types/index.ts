@@ -1,4 +1,5 @@
 export type FormaPagamento =
+  | 'Não informado'
   | 'PIX'
   | 'Dinheiro'
   | 'Cartão de Crédito'
@@ -8,6 +9,7 @@ export type FormaPagamento =
   | 'Outro';
 
 export const FORMAS_PAGAMENTO: readonly FormaPagamento[] = [
+  'Não informado',
   'PIX',
   'Dinheiro',
   'Cartão de Crédito',

@@ -21,6 +21,7 @@ import {
   type FormaPagamento,
   type ItemDespesa,
   type Participante,
+  type StatusDespesa,
 } from '../types';
 import { CATEGORIAS_EVENTO } from '../lib/categories';
 import { obterDataLocalHoje } from '../lib/date';
@@ -63,6 +64,7 @@ export function ScanCupomView({
   const cameraRef = useRef<HTMLInputElement>(null);
   const galeriaRef = useRef<HTMLInputElement>(null);
 
+  const [statusDespesa, setStatusDespesa] = useState<StatusDespesa>('paga');
   const [pagadorId, setPagadorId] = useState(participantes[0]?.id ?? '');
   const [salvando, setSalvando] = useState(false);
   const [dataDespesa, setDataDespesa] = useState(obterDataLocalHoje());
@@ -222,7 +224,7 @@ export function ScanCupomView({
 
   const handleSalvar = async () => {
     if (salvando) return;
-    if (!pagadorId) {
+    if (statusDespesa === 'paga' && !pagadorId) {
       setErro('Selecione quem pagou o cupom.');
       return;
     }
@@ -249,6 +251,7 @@ export function ScanCupomView({
       id: gerarId(),
       evento_id: eventoId,
       pagador_id: pagadorId,
+      status: statusDespesa,
       estabelecimento: estabelecimento.trim() || 'Cupom Fiscal',
       data_despesa: dataDespesa,
       forma_pagamento: formaPagamento,
@@ -268,6 +271,7 @@ export function ScanCupomView({
       setEstabelecimento('');
       setFotoComprovante(null);
       setAnexosExtras([]);
+      setStatusDespesa('paga');
       setZoomAberto(false);
       onConcluido();
     } catch (err) {
@@ -316,16 +320,62 @@ export function ScanCupomView({
       {/* Etapa 1: Upload da foto */}
       {itens.length === 0 && (
         <div className="rounded-2xl bg-[#0c131f] border border-slate-800 p-5 space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">
+              Situação do pagamento
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusDespesa('paga');
+                  setErro('');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                  statusDespesa === 'paga'
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Paga
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusDespesa('pendente');
+                  setErro('');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                  statusDespesa === 'pendente'
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Pendente (a pagar)
+              </button>
+            </div>
+            {statusDespesa === 'pendente' && (
+              <p className="mt-1.5 text-[11px] text-amber-300/90">
+                O cupom fica arquivado, mas não entra no acerto de contas até ser marcado como pago.
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">
-                Quem pagou esta nota?
+                {statusDespesa === 'pendente'
+                  ? 'Responsável pelo pagamento (opcional)'
+                  : 'Quem pagou esta nota?'}
               </label>
               <select
                 value={pagadorId}
                 onChange={(e) => setPagadorId(e.target.value)}
                 className="w-full rounded-xl bg-slate-900 border border-slate-700/80 px-3 py-2.5 text-sm text-white"
               >
+                <option value="">
+                  {statusDespesa === 'pendente' ? 'A definir' : 'Selecione quem pagou'}
+                </option>
                 {participantes.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.nome}
@@ -460,6 +510,37 @@ export function ScanCupomView({
               label="Mais fotos do cupom longo ou comprovante PIX (opcional)"
             />
 
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusDespesa('paga');
+                  setErro('');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                  statusDespesa === 'paga'
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Paga
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusDespesa('pendente');
+                  setErro('');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                  statusDespesa === 'pendente'
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Pendente (a pagar)
+              </button>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input
                 type="text"
@@ -473,9 +554,12 @@ export function ScanCupomView({
                 onChange={(e) => setPagadorId(e.target.value)}
                 className="rounded-xl bg-slate-900 border border-slate-700 px-3 py-2 text-sm text-white"
               >
+                <option value="">
+                  {statusDespesa === 'pendente' ? 'Responsável: A definir' : 'Selecione quem pagou'}
+                </option>
                 {participantes.map((p) => (
                   <option key={p.id} value={p.id}>
-                    Pago por {p.nome}
+                    {statusDespesa === 'pendente' ? `Resp.: ${p.nome}` : `Pago por ${p.nome}`}
                   </option>
                 ))}
               </select>
