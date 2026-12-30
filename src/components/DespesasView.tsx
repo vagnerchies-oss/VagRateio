@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  FileText,
   Image as ImageIcon,
   Lock,
   Pencil,
@@ -13,13 +14,14 @@ import {
   Trash2,
   Users,
   Wallet,
-  X,
 } from 'lucide-react';
 import type { Adiantamento, Despesa, Participante } from '../types';
 import { CATEGORIAS_EVENTO, obterCorCategoria } from '../lib/categories';
 import { formatarDataBR } from '../lib/date';
+import { isPdfDataUrl } from '../lib/image';
 import { deCentavos, formatarBRL } from '../lib/money';
 import { calcularCotasDespesa } from '../lib/split';
+import { ComprovanteViewerModal } from './ComprovanteViewerModal';
 
 interface DespesasViewProps {
   participantes: Participante[];
@@ -58,7 +60,11 @@ export function DespesasView({
   const [filtroStatus, setFiltroStatus] = useState<'todas' | 'pagas' | 'pendentes'>('todas');
   const [expandidaId, setExpandidaId] = useState<string | null>(null);
   const [destinoEscolhido, setDestinoEscolhido] = useState<Record<string, string>>({});
-  const [fotoModal, setFotoModal] = useState<{ src: string; titulo: string } | null>(null);
+  const [fotoModal, setFotoModal] = useState<{
+    src: string;
+    titulo: string;
+    nomeArquivo?: string;
+  } | null>(null);
 
   const mapaNome = useMemo(
     () => new Map(participantes.map((p) => [p.id, p.nome])),
@@ -261,10 +267,18 @@ export function DespesasView({
                           )}
                           {d.foto_comprovante && (
                             <span
-                              title="Possui foto da nota anexada"
+                              title="Possui comprovante anexado"
                               className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-semibold text-cyan-300 shrink-0"
                             >
-                              <ImageIcon className="w-2.5 h-2.5" /> Foto
+                              {isPdfDataUrl(d.foto_comprovante) ? (
+                                <>
+                                  <FileText className="w-2.5 h-2.5" /> PDF
+                                </>
+                              ) : (
+                                <>
+                                  <ImageIcon className="w-2.5 h-2.5" /> Foto
+                                </>
+                              )}
                             </span>
                           )}
                         </div>
@@ -495,11 +509,17 @@ export function DespesasView({
                                 setFotoModal({
                                   src: d.foto_comprovante!,
                                   titulo: d.estabelecimento,
+                                  nomeArquivo: d.comprovante_nome,
                                 })
                               }
                               className="px-3 py-1.5 rounded-lg bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-700/40 text-cyan-200 text-xs font-medium flex items-center gap-1"
                             >
-                              <ImageIcon className="w-3.5 h-3.5" /> Ver comprovante
+                              {isPdfDataUrl(d.foto_comprovante) ? (
+                                <FileText className="w-3.5 h-3.5" />
+                              ) : (
+                                <ImageIcon className="w-3.5 h-3.5" />
+                              )}{' '}
+                              Ver comprovante
                             </button>
                           )}
                           {!encerrado && (
@@ -551,28 +571,12 @@ export function DespesasView({
       )}
 
       {fotoModal && (
-        <div
-          onClick={() => setFotoModal(null)}
-          className="fixed inset-0 z-[70] bg-black/90 flex flex-col items-center justify-center p-4 gap-3"
-        >
-          <div className="w-full max-w-2xl flex items-center justify-between text-white">
-            <span className="text-sm font-semibold truncate">{fotoModal.titulo}</span>
-            <button
-              type="button"
-              onClick={() => setFotoModal(null)}
-              aria-label="Fechar comprovante"
-              className="p-2 rounded-full bg-slate-800 hover:bg-slate-700"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-          <img
-            src={fotoModal.src}
-            alt={`Comprovante ${fotoModal.titulo}`}
-            className="max-w-full max-h-[85vh] object-contain rounded-lg"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+        <ComprovanteViewerModal
+          src={fotoModal.src}
+          titulo={fotoModal.titulo}
+          nomeArquivo={fotoModal.nomeArquivo}
+          onFechar={() => setFotoModal(null)}
+        />
       )}
     </div>
   );

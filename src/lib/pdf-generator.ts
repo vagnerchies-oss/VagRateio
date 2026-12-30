@@ -1,7 +1,9 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { PDFDocument } from 'pdf-lib';
 import type { Adiantamento, Despesa, Evento, Participante, ResumoEvento } from '../types';
 import { formatarDataBR, formatarPeriodoEvento, obterDataLocalHoje } from './date';
+import { isPdfDataUrl } from './image';
 import { formatarBRL } from './money';
 import {
   agruparItensPorCategoria,
@@ -93,7 +95,132 @@ function tituloSecao(doc: jsPDF, texto: string, y: number): number {
   return novoY + 2;
 }
 
-export function baixarRelatorioPdf(params: {
+interface ItemComprovantePdf {
+  titulo: string;
+  subtitulo: string;
+  dataUrl: string;
+  nomeArquivo?: string;
+}
+
+function coletarItensComprovante(
+  despesas: Despesa[],
+  adiantamentos: Adiantamento[],
+  mapaNome: Map<string, string>
+): ItemComprovantePdf[] {
+  return [
+    ...despesas
+      .filter((d) => Boolean(d.foto_comprovante))
+      .map((d) => {
+        const pagador = d.pagador_id ? mapaNome.get(d.pagador_id) ?? '?' : 'A definir';
+        const statusLabel = d.status === 'pendente' ? 'Pendente' : 'Paga';
+        return {
+          titulo: `Despesa: ${d.estabelecimento} — ${formatarBRL(d.valor_total)}`,
+          subtitulo: `${formatarDataBR(d.data_despesa)}  ·  ${d.status === 'pendente' ? 'Resp.' : 'Pago por'}: ${pagador}  ·  ${statusLabel}  ·  ${d.forma_pagamento}`,
+          dataUrl: d.foto_comprovante!,
+          nomeArquivo: d.comprovante_nome,
+        };
+      }),
+    ...adiantamentos
+      .filter((a) => Boolean(a.comprovante))
+      .map((a) => {
+        const origem = mapaNome.get(a.origem_id) ?? '?';
+        const destino = mapaNome.get(a.destino_id) ?? '?';
+        const statusLabel = a.status === 'previsto' ? 'Previsto' : 'Confirmado';
+        return {
+          titulo: `Adiantamento: ${origem} -> ${destino} — ${formatarBRL(a.valor)}`,
+          subtitulo: `${formatarDataBR(a.data)}  ·  ${statusLabel}  ·  ${a.forma_pagamento}${a.observacoes ? `  ·  ${a.observacoes}` : ''}`,
+          dataUrl: a.comprovante!,
+          nomeArquivo: a.comprovante_nome,
+        };
+      }),
+  ];
+}
+
+function dataUrlParaBytes(dataUrl: string): Uint8Array {
+  const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function renderizarAnexoNoJsPdf(
+  doc: jsPDF,
+  item: ItemComprovantePdf,
+  idx: number,
+  largura: number,
+  yInicial: number
+): void {
+  const alturaPagina = doc.internal.pageSize.getHeight();
+  const larguraUtil = largura - 24;
+  const y = yInicial;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(0, 0, 0);
+  doc.text(`Anexo ${idx + 1}. ${item.titulo}`, 12, y);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(item.subtitulo, 12, y + 4.5);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.3);
+  doc.line(12, y + 6.5, largura - 12, y + 6.5);
+
+  if (isPdfDataUrl(item.dataUrl)) {
+    doc.setFontSize(8.5);
+    doc.text(
+      `Documento PDF anexado a seguir: ${item.nomeArquivo || 'comprovante.pdf'}`,
+      12,
+      y + 15
+    );
+    return;
+  }
+
+  const maxAlturaImg = alturaPagina - (y + 10) - 16;
+  try {
+    const props = doc.getImageProperties(item.dataUrl);
+    const ratio = props.width && props.height ? props.width / props.height : 0.75;
+    let imgW = larguraUtil;
+    let imgH = imgW / ratio;
+    if (imgH > maxAlturaImg) {
+      imgH = maxAlturaImg;
+      imgW = imgH * ratio;
+    }
+    const imgX = 12 + (larguraUtil - imgW) / 2;
+    const format = item.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+    doc.addImage(item.dataUrl, format, imgX, y + 10, imgW, imgH);
+  } catch {
+    doc.setFontSize(8);
+    doc.text('[Não foi possível renderizar esta imagem no PDF]', 12, y + 16);
+  }
+}
+
+async function mesclarPdfsAnexados(
+  baseBytes: Uint8Array,
+  itensPdf: ItemComprovantePdf[]
+): Promise<Uint8Array> {
+  if (itensPdf.length === 0) return baseBytes;
+  const pdfFinal = await PDFDocument.load(baseBytes);
+
+  for (const item of itensPdf) {
+    try {
+      const anexoBytes = dataUrlParaBytes(item.dataUrl);
+      const anexoDoc = await PDFDocument.load(anexoBytes, { ignoreEncryption: true });
+      const paginas = await pdfFinal.copyPages(anexoDoc, anexoDoc.getPageIndices());
+      for (const pagina of paginas) {
+        pdfFinal.addPage(pagina);
+      }
+    } catch {
+      // Se um PDF estiver corrompido ou protegido por senha, mantém apenas a capa do anexo
+    }
+  }
+
+  return pdfFinal.save();
+}
+
+export async function baixarRelatorioPdf(params: {
   tipo: TipoRelatorioPdf;
   evento: Evento;
   participantes: Participante[];
@@ -102,7 +229,8 @@ export function baixarRelatorioPdf(params: {
   resumo: ResumoEvento;
   filtroStatusCat?: 'todas' | 'pagas' | 'pendentes';
   filtroPessoaId?: string;
-}): void {
+  incluirAnexos?: boolean;
+}): Promise<void> {
   const {
     tipo,
     evento,
@@ -112,6 +240,7 @@ export function baixarRelatorioPdf(params: {
     resumo,
     filtroStatusCat = 'todas',
     filtroPessoaId = 'todas',
+    incluirAnexos = false,
   } = params;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -543,54 +672,39 @@ export function baixarRelatorioPdf(params: {
       y = getLastY(doc, y) + 6;
     }
   } else if (tipo === 'comprovantes') {
-    const comFoto = despesas.filter((d) => Boolean(d.foto_comprovante));
-    if (comFoto.length === 0) {
+    const itensComprovante = coletarItensComprovante(despesas, adiantamentos, mapaNome);
+    if (itensComprovante.length === 0) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.text('Nenhum comprovante/foto de nota arquivado neste evento.', 12, y + 4);
     } else {
-      const alturaPagina = doc.internal.pageSize.getHeight();
-      const larguraUtil = largura - 24;
-      comFoto.forEach((d, idx) => {
+      itensComprovante.forEach((item, idx) => {
         if (idx > 0) {
           doc.addPage();
           y = 16;
         }
-        const pagador = d.pagador_id ? mapaNome.get(d.pagador_id) ?? '?' : 'A definir';
-        const statusLabel = d.status === 'pendente' ? 'Pendente' : 'Paga';
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10);
-        doc.setTextColor(0, 0, 0);
-        doc.text(`${idx + 1}. ${d.estabelecimento} — ${formatarBRL(d.valor_total)}`, 12, y);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.text(
-          `${formatarDataBR(d.data_despesa)}  ·  ${d.status === 'pendente' ? 'Resp.' : 'Pago por'}: ${pagador}  ·  ${statusLabel}  ·  ${d.forma_pagamento}`,
-          12,
-          y + 4.5
-        );
-        doc.setDrawColor(0, 0, 0);
-        doc.setLineWidth(0.3);
-        doc.line(12, y + 6.5, largura - 12, y + 6.5);
-
-        const maxAlturaImg = alturaPagina - (y + 10) - 16;
-        try {
-          const props = doc.getImageProperties(d.foto_comprovante!);
-          const ratio = props.width && props.height ? props.width / props.height : 0.75;
-          let imgW = larguraUtil;
-          let imgH = imgW / ratio;
-          if (imgH > maxAlturaImg) {
-            imgH = maxAlturaImg;
-            imgW = imgH * ratio;
-          }
-          const imgX = 12 + (larguraUtil - imgW) / 2;
-          const format = d.foto_comprovante!.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-          doc.addImage(d.foto_comprovante!, format, imgX, y + 10, imgW, imgH);
-        } catch {
-          doc.setFontSize(8);
-          doc.text('[Não foi possível renderizar esta imagem no PDF]', 12, y + 16);
-        }
+        renderizarAnexoNoJsPdf(doc, item, idx, largura, y);
       });
+    }
+  }
+
+  // Anexos de comprovantes no Relatório Geral (quando marcado)
+  const anexosParaMesclar: ItemComprovantePdf[] = [];
+  if (tipo === 'geral' && incluirAnexos) {
+    const itensComprovante = coletarItensComprovante(despesas, adiantamentos, mapaNome);
+    itensComprovante.forEach((item, idx) => {
+      doc.addPage();
+      renderizarAnexoNoJsPdf(doc, item, idx, largura, 16);
+      if (isPdfDataUrl(item.dataUrl)) {
+        anexosParaMesclar.push(item);
+      }
+    });
+  } else if (tipo === 'comprovantes') {
+    const itensComprovante = coletarItensComprovante(despesas, adiantamentos, mapaNome);
+    for (const item of itensComprovante) {
+      if (isPdfDataUrl(item.dataUrl)) {
+        anexosParaMesclar.push(item);
+      }
     }
   }
 
@@ -606,5 +720,28 @@ export function baixarRelatorioPdf(params: {
     doc.text(`Página ${i} de ${totalPaginas}`, largura - 14, altura - 8, { align: 'right' });
   }
 
-  doc.save(`rateio-${slugify(evento.nome)}-${tipo}-${obterDataLocalHoje()}.pdf`);
+  const nomeArquivo = `rateio-${slugify(evento.nome)}-${tipo}-${obterDataLocalHoje()}.pdf`;
+  if (anexosParaMesclar.length === 0) {
+    doc.save(nomeArquivo);
+    return;
+  }
+
+  const baseArrayBuffer = doc.output('arraybuffer');
+  const bytesFinais = await mesclarPdfsAnexados(
+    new Uint8Array(baseArrayBuffer),
+    anexosParaMesclar
+  );
+  const bufferCopia = bytesFinais.buffer.slice(
+    bytesFinais.byteOffset,
+    bytesFinais.byteOffset + bytesFinais.byteLength
+  ) as ArrayBuffer;
+  const blob = new Blob([bufferCopia], { type: 'application/pdf' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = nomeArquivo;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

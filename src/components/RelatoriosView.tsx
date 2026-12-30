@@ -7,7 +7,6 @@ import {
   FileText,
   Printer,
   Share2,
-  X,
   ZoomIn,
 } from 'lucide-react';
 import type { Adiantamento, Despesa, Evento, Participante, ResumoEvento } from '../types';
@@ -17,6 +16,7 @@ import {
   exportarEventoXlsx,
   gerarTextoWhatsApp,
 } from '../lib/exporters';
+import { isPdfDataUrl } from '../lib/image';
 import { formatarBRL } from '../lib/money';
 import { baixarRelatorioPdf } from '../lib/pdf-generator';
 import {
@@ -27,6 +27,7 @@ import {
   montarRelatorioPendentes,
   montarRelatorioPorPessoa,
 } from '../lib/reports';
+import { ComprovanteViewerModal } from './ComprovanteViewerModal';
 
 type SubRelatorio = 'geral' | 'categorias' | 'pessoas' | 'adiantamentos' | 'pendentes' | 'comprovantes';
 
@@ -58,7 +59,13 @@ export function RelatoriosView({
   const [filtroStatusCat, setFiltroStatusCat] = useState<'todas' | 'pagas' | 'pendentes'>('todas');
   const [filtroPessoaId, setFiltroPessoaId] = useState<string>('todas');
   const [copiado, setCopiado] = useState(false);
-  const [fotoModal, setFotoModal] = useState<{ src: string; titulo: string } | null>(null);
+  const [fotoModal, setFotoModal] = useState<{
+    src: string;
+    titulo: string;
+    nomeArquivo?: string;
+  } | null>(null);
+  const [incluirAnexosGeral, setIncluirAnexosGeral] = useState(true);
+  const [gerandoPdf, setGerandoPdf] = useState(false);
 
   const dataEmissao = formatarDataBR(obterDataLocalHoje());
   const seloStatus =
@@ -111,6 +118,13 @@ export function RelatoriosView({
     [despesas]
   );
 
+  const adiantamentosComComprovante = useMemo(
+    () => adiantamentos.filter((a) => Boolean(a.comprovante)),
+    [adiantamentos]
+  );
+
+  const totalComprovantes = despesasComFoto.length + adiantamentosComComprovante.length;
+
   const handleCompartilhar = async () => {
     const texto =
       subAtiva === 'pendentes'
@@ -145,17 +159,24 @@ export function RelatoriosView({
     window.print();
   };
 
-  const handleBaixarPdf = () => {
-    baixarRelatorioPdf({
-      tipo: subAtiva,
-      evento,
-      participantes,
-      despesas,
-      adiantamentos,
-      resumo,
-      filtroStatusCat,
-      filtroPessoaId,
-    });
+  const handleBaixarPdf = async () => {
+    if (gerandoPdf) return;
+    setGerandoPdf(true);
+    try {
+      await baixarRelatorioPdf({
+        tipo: subAtiva,
+        evento,
+        participantes,
+        despesas,
+        adiantamentos,
+        resumo,
+        filtroStatusCat,
+        filtroPessoaId,
+        incluirAnexos: subAtiva === 'geral' && incluirAnexosGeral,
+      });
+    } finally {
+      setGerandoPdf(false);
+    }
   };
 
   return (
@@ -176,12 +197,25 @@ export function RelatoriosView({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+            {subAtiva === 'geral' && totalComprovantes > 0 && (
+              <label className="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={incluirAnexosGeral}
+                  onChange={(e) => setIncluirAnexosGeral(e.target.checked)}
+                  className="accent-cyan-500 rounded"
+                />
+                Incluir anexos ({totalComprovantes})
+              </label>
+            )}
             <button
               type="button"
-              onClick={handleBaixarPdf}
-              className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-white text-slate-900 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+              disabled={gerandoPdf}
+              onClick={() => void handleBaixarPdf()}
+              className="px-3 py-2 rounded-lg bg-slate-100 hover:bg-white disabled:opacity-60 text-slate-900 text-xs font-semibold flex items-center gap-1.5 transition-colors"
             >
-              <Download className="w-3.5 h-3.5" /> Baixar PDF
+              <Download className="w-3.5 h-3.5" />
+              {gerandoPdf ? 'Gerando PDF...' : 'Baixar PDF'}
             </button>
             <button
               type="button"
@@ -238,7 +272,7 @@ export function RelatoriosView({
               },
               {
                 id: 'comprovantes',
-                label: `Comprovantes (${despesasComFoto.length})`,
+                label: `Comprovantes (${totalComprovantes})`,
               },
             ] as const
           ).map((tab) => {
@@ -1227,94 +1261,174 @@ export function RelatoriosView({
         </section>
       )}
 
-      {/* 5. Comprovantes / Auditoria de Notas */}
+      {/* 5. Comprovantes / Auditoria de Notas e PIX */}
       {subAtiva === 'comprovantes' && (
         <section className="space-y-4">
           <p className="text-xs text-slate-400 print:text-black">
-            {despesasComFoto.length} nota(s)/comprovante(s) arquivado(s) neste evento.
+            {totalComprovantes} comprovante(s) arquivado(s) ({despesasComFoto.length} de despesa · {adiantamentosComComprovante.length} de adiantamento).
           </p>
 
-          {despesasComFoto.length === 0 ? (
+          {totalComprovantes === 0 ? (
             <div className="rounded-xl bg-[#0c131f] border border-slate-800 p-8 text-center text-xs text-slate-400 print:bg-white print:text-black">
-              Nenhuma foto de nota foi arquivada ainda. Ao escanear um cupom fiscal na aba <strong>Cupom</strong>, a foto será salva automaticamente para auditoria.
+              Nenhum comprovante (imagem ou PDF) foi arquivado ainda. Anexe comprovantes PIX ou notas fiscais em <strong>Despesas</strong>, <strong>Cupom</strong> ou <strong>Adiantamentos</strong>.
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {despesasComFoto.map((d) => {
-                const pagador = d.pagador_id
-                  ? mapaNome.get(d.pagador_id) ?? 'Desconhecido'
-                  : 'A definir';
-                return (
-                  <article
-                    key={d.id}
-                    className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
-                  >
-                    <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
-                      <div className="min-w-0">
-                        <h2 className="text-xs font-bold text-white truncate print:text-black">
-                          {d.estabelecimento}
-                        </h2>
-                        <p className="text-[10px] text-slate-400 mt-0.5 print:text-black">
-                          {formatarDataBR(d.data_despesa)} ·{' '}
-                          {d.status === 'pendente' ? 'Resp.' : 'Pago por'}: {pagador} ·{' '}
-                          {d.status === 'pendente' ? 'Pendente' : 'Paga'}
-                        </p>
-                      </div>
-                      <span className="font-mono font-bold text-xs text-white tabular-nums shrink-0 print:text-black">
-                        {formatarBRL(d.valor_total)}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFotoModal({
-                          src: d.foto_comprovante!,
-                          titulo: `${d.estabelecimento} (${formatarBRL(d.valor_total)})`,
-                        })
-                      }
-                      className="relative group block w-full bg-slate-950 p-2 print:bg-white"
-                      title="Clique para ampliar"
-                    >
-                      <img
-                        src={d.foto_comprovante}
-                        alt={`Nota fiscal ${d.estabelecimento}`}
-                        className="w-full max-h-80 object-contain mx-auto rounded"
-                      />
-                      <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
-                        <ZoomIn className="w-6 h-6 text-white" />
-                      </span>
-                    </button>
-                  </article>
-                );
-              })}
+            <div className="space-y-5">
+              {despesasComFoto.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 print:text-black">
+                    Comprovantes de Despesas ({despesasComFoto.length})
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {despesasComFoto.map((d) => {
+                      const pagador = d.pagador_id
+                        ? mapaNome.get(d.pagador_id) ?? 'Desconhecido'
+                        : 'A definir';
+                      const ehPdf = isPdfDataUrl(d.foto_comprovante);
+                      return (
+                        <article
+                          key={d.id}
+                          className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
+                        >
+                          <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
+                            <div className="min-w-0">
+                              <h3 className="text-xs font-bold text-white truncate print:text-black">
+                                {d.estabelecimento}
+                              </h3>
+                              <p className="text-[10px] text-slate-400 mt-0.5 print:text-black">
+                                {formatarDataBR(d.data_despesa)} ·{' '}
+                                {d.status === 'pendente' ? 'Resp.' : 'Pago por'}: {pagador} ·{' '}
+                                {d.status === 'pendente' ? 'Pendente' : 'Paga'}
+                              </p>
+                            </div>
+                            <span className="font-mono font-bold text-xs text-white tabular-nums shrink-0 print:text-black">
+                              {formatarBRL(d.valor_total)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFotoModal({
+                                src: d.foto_comprovante!,
+                                titulo: `${d.estabelecimento} (${formatarBRL(d.valor_total)})`,
+                                nomeArquivo: d.comprovante_nome,
+                              })
+                            }
+                            className="relative group block w-full bg-slate-950 p-4 print:bg-white"
+                            title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
+                          >
+                            {ehPdf ? (
+                              <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
+                                <FileText className="w-10 h-10 text-rose-400 print:text-black" />
+                                <span className="text-xs font-semibold truncate max-w-full">
+                                  {d.comprovante_nome || 'comprovante.pdf'}
+                                </span>
+                                <span className="text-[10px] text-cyan-300 print:hidden">
+                                  Toque para visualizar ou baixar
+                                </span>
+                              </div>
+                            ) : (
+                              <>
+                                <img
+                                  src={d.foto_comprovante}
+                                  alt={`Nota fiscal ${d.estabelecimento}`}
+                                  className="w-full max-h-80 object-contain mx-auto rounded"
+                                />
+                                <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
+                                  <ZoomIn className="w-6 h-6 text-white" />
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {adiantamentosComComprovante.length > 0 && (
+                <div className="space-y-3">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 print:text-black">
+                    Comprovantes de Adiantamentos ({adiantamentosComComprovante.length})
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {adiantamentosComComprovante.map((a) => {
+                      const origem = mapaNome.get(a.origem_id) ?? '?';
+                      const destino = mapaNome.get(a.destino_id) ?? '?';
+                      const ehPdf = isPdfDataUrl(a.comprovante);
+                      return (
+                        <article
+                          key={a.id}
+                          className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
+                        >
+                          <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
+                            <div className="min-w-0">
+                              <h3 className="text-xs font-bold text-white truncate print:text-black">
+                                {origem} → {destino}
+                              </h3>
+                              <p className="text-[10px] text-slate-400 mt-0.5 print:text-black">
+                                {formatarDataBR(a.data)} · {a.forma_pagamento}
+                                {a.observacoes ? ` · ${a.observacoes}` : ''}
+                              </p>
+                            </div>
+                            <span className="font-mono font-bold text-xs text-white tabular-nums shrink-0 print:text-black">
+                              {formatarBRL(a.valor)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFotoModal({
+                                src: a.comprovante!,
+                                titulo: `Adiantamento ${origem} → ${destino} (${formatarBRL(a.valor)})`,
+                                nomeArquivo: a.comprovante_nome,
+                              })
+                            }
+                            className="relative group block w-full bg-slate-950 p-4 print:bg-white"
+                            title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
+                          >
+                            {ehPdf ? (
+                              <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
+                                <FileText className="w-10 h-10 text-rose-400 print:text-black" />
+                                <span className="text-xs font-semibold truncate max-w-full">
+                                  {a.comprovante_nome || 'comprovante.pdf'}
+                                </span>
+                                <span className="text-[10px] text-cyan-300 print:hidden">
+                                  Toque para visualizar ou baixar
+                                </span>
+                              </div>
+                            ) : (
+                              <>
+                                <img
+                                  src={a.comprovante}
+                                  alt={`Comprovante ${origem} para ${destino}`}
+                                  className="w-full max-h-80 object-contain mx-auto rounded"
+                                />
+                                <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
+                                  <ZoomIn className="w-6 h-6 text-white" />
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
       )}
 
       {fotoModal && (
-        <div
-          onClick={() => setFotoModal(null)}
-          className="fixed inset-0 z-[70] bg-black/90 flex flex-col items-center justify-center p-4 gap-3 print:hidden"
-        >
-          <div className="w-full max-w-3xl flex items-center justify-between text-white">
-            <span className="text-sm font-semibold truncate">{fotoModal.titulo}</span>
-            <button
-              type="button"
-              onClick={() => setFotoModal(null)}
-              aria-label="Fechar comprovante"
-              className="p-2 rounded-full bg-slate-800 hover:bg-slate-700"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-          <img
-            src={fotoModal.src}
-            alt={`Comprovante ${fotoModal.titulo}`}
-            className="max-w-full max-h-[85vh] object-contain rounded-lg"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
+        <ComprovanteViewerModal
+          src={fotoModal.src}
+          titulo={fotoModal.titulo}
+          nomeArquivo={fotoModal.nomeArquivo}
+          onFechar={() => setFotoModal(null)}
+        />
       )}
     </div>
   );

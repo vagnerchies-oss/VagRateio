@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   CheckCircle2,
   Clock,
+  FileText,
+  Image as ImageIcon,
   Lock,
+  Paperclip,
   Pencil,
   Plus,
   Search,
@@ -23,8 +26,10 @@ import {
   type StatusAdiantamento,
 } from '../types';
 import { formatarDataBR, obterDataLocalHoje } from '../lib/date';
+import { isPdfDataUrl, processarComprovanteParaAuditoria } from '../lib/image';
 import { deCentavos, formatarBRL, paraCentavos } from '../lib/money';
 import { gerarId } from '../lib/storage';
+import { ComprovanteViewerModal } from './ComprovanteViewerModal';
 import { CurrencyInput } from './CurrencyInput';
 
 interface PessoasViewProps {
@@ -77,7 +82,10 @@ export function PessoasView({
   const [formaAd, setFormaAd] = useState<FormaPagamento>('PIX');
   const [statusAd, setStatusAd] = useState<StatusAdiantamento>('confirmado');
   const [obsAd, setObsAd] = useState('');
+  const [comprovanteAd, setComprovanteAd] = useState<string | undefined>(undefined);
+  const [comprovanteNomeAd, setComprovanteNomeAd] = useState<string | undefined>(undefined);
   const [erroAd, setErroAd] = useState('');
+  const comprovanteAdRef = useRef<HTMLInputElement>(null);
 
   // Estado de edição inline de adiantamento
   const [editAdId, setEditAdId] = useState<string | null>(null);
@@ -87,7 +95,41 @@ export function PessoasView({
   const [editAdData, setEditAdData] = useState('');
   const [editAdForma, setEditAdForma] = useState<FormaPagamento>('PIX');
   const [editAdObs, setEditAdObs] = useState('');
+  const [editAdComprovante, setEditAdComprovante] = useState<string | undefined>(undefined);
+  const [editAdComprovanteNome, setEditAdComprovanteNome] = useState<string | undefined>(undefined);
   const [erroEditAd, setErroEditAd] = useState('');
+  const editComprovanteAdRef = useRef<HTMLInputElement>(null);
+
+  const [comprovanteModal, setComprovanteModal] = useState<{
+    src: string;
+    titulo: string;
+    nomeArquivo?: string;
+  } | null>(null);
+
+  const handleAnexarComprovanteAd = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    modo: 'novo' | 'editar'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const res = await processarComprovanteParaAuditoria(file);
+      if (modo === 'novo') {
+        setComprovanteAd(res.dataUrl);
+        setComprovanteNomeAd(res.nome);
+        setErroAd('');
+      } else {
+        setEditAdComprovante(res.dataUrl);
+        setEditAdComprovanteNome(res.nome);
+        setErroEditAd('');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao anexar comprovante.';
+      if (modo === 'novo') setErroAd(msg);
+      else setErroEditAd(msg);
+    }
+  };
 
   const mapaNome = useMemo(
     () => new Map(participantes.map((p) => [p.id, p.nome])),
@@ -287,6 +329,8 @@ export function PessoasView({
       forma_pagamento: formaAd,
       status: statusAd,
       observacoes: obsAd.trim() || undefined,
+      comprovante: comprovanteAd,
+      comprovante_nome: comprovanteAd ? comprovanteNomeAd : undefined,
       created_at: agora,
     }));
 
@@ -297,6 +341,8 @@ export function PessoasView({
       setValorAd(0);
       setStatusAd('confirmado');
       setObsAd('');
+      setComprovanteAd(undefined);
+      setComprovanteNomeAd(undefined);
       setMostrandoAd(false);
     } catch (err) {
       setErroAd(err instanceof Error ? err.message : 'Erro ao salvar adiantamento.');
@@ -313,6 +359,8 @@ export function PessoasView({
     setEditAdData(a.data);
     setEditAdForma(a.forma_pagamento);
     setEditAdObs(a.observacoes ?? '');
+    setEditAdComprovante(a.comprovante);
+    setEditAdComprovanteNome(a.comprovante_nome);
     setErroEditAd('');
   };
 
@@ -340,6 +388,8 @@ export function PessoasView({
         data: editAdData,
         forma_pagamento: editAdForma,
         observacoes: editAdObs.trim() || undefined,
+        comprovante: editAdComprovante,
+        comprovante_nome: editAdComprovante ? editAdComprovanteNome : undefined,
       },
     ]);
     cancelarEdicaoAd();
@@ -804,6 +854,57 @@ export function PessoasView({
               className="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder:text-slate-500"
             />
 
+            <div className="space-y-1">
+              <input
+                ref={comprovanteAdRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.pdf"
+                className="hidden"
+                onChange={(e) => void handleAnexarComprovanteAd(e, 'novo')}
+              />
+              {comprovanteAd ? (
+                <div className="rounded-xl bg-slate-950 border border-teal-500/30 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setComprovanteModal({
+                        src: comprovanteAd,
+                        titulo: 'Comprovante do adiantamento',
+                        nomeArquivo: comprovanteNomeAd,
+                      })
+                    }
+                    className="min-w-0 flex items-center gap-1.5 text-teal-300 hover:underline text-left"
+                  >
+                    {isPdfDataUrl(comprovanteAd) ? (
+                      <FileText className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    ) : (
+                      <ImageIcon className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                    )}
+                    <span className="truncate">{comprovanteNomeAd || 'comprovante'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setComprovanteAd(undefined);
+                      setComprovanteNomeAd(undefined);
+                    }}
+                    className="text-[11px] text-rose-400 hover:underline shrink-0"
+                  >
+                    Remover
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => comprovanteAdRef.current?.click()}
+                  className="w-full py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-dashed border-slate-700 text-slate-300 text-xs font-medium flex items-center justify-center gap-1.5"
+                >
+                  <Paperclip className="w-3.5 h-3.5 text-teal-400" />
+                  Anexar comprovante PIX (imagem ou PDF)
+                </button>
+              )}
+            </div>
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -956,6 +1057,68 @@ export function PessoasView({
                       />
                     </div>
 
+                    <div className="space-y-1">
+                      <input
+                        ref={editComprovanteAdRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.pdf"
+                        className="hidden"
+                        onChange={(e) => void handleAnexarComprovanteAd(e, 'editar')}
+                      />
+                      {editAdComprovante ? (
+                        <div className="rounded-xl bg-slate-950 border border-teal-500/30 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setComprovanteModal({
+                                src: editAdComprovante,
+                                titulo: `Adiantamento ${origemNome} → ${destinoNome}`,
+                                nomeArquivo: editAdComprovanteNome,
+                              })
+                            }
+                            className="min-w-0 flex items-center gap-1.5 text-teal-300 hover:underline text-left"
+                          >
+                            {isPdfDataUrl(editAdComprovante) ? (
+                              <FileText className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                            ) : (
+                              <ImageIcon className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {editAdComprovanteNome || 'comprovante'}
+                            </span>
+                          </button>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => editComprovanteAdRef.current?.click()}
+                              className="text-[11px] text-slate-300 hover:text-white"
+                            >
+                              Trocar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditAdComprovante(undefined);
+                                setEditAdComprovanteNome(undefined);
+                              }}
+                              className="text-[11px] text-rose-400 hover:underline"
+                            >
+                              Remover
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => editComprovanteAdRef.current?.click()}
+                          className="w-full py-2 px-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-dashed border-slate-700 text-slate-300 text-xs font-medium flex items-center justify-center gap-1.5"
+                        >
+                          <Paperclip className="w-3.5 h-3.5 text-teal-400" />
+                          Anexar comprovante PIX (imagem ou PDF)
+                        </button>
+                      )}
+                    </div>
+
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
@@ -1000,8 +1163,30 @@ export function PessoasView({
                         {a.observacoes}
                       </p>
                     )}
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      {formatarDataBR(a.data)} · {a.forma_pagamento}
+                    <p className="text-[10px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2">
+                      <span>
+                        {formatarDataBR(a.data)} · {a.forma_pagamento}
+                      </span>
+                      {a.comprovante && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setComprovanteModal({
+                              src: a.comprovante!,
+                              titulo: `Adiantamento ${origemNome} → ${destinoNome} (${formatarBRL(a.valor)})`,
+                              nomeArquivo: a.comprovante_nome,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 text-cyan-300 hover:underline font-medium"
+                        >
+                          {isPdfDataUrl(a.comprovante) ? (
+                            <FileText className="w-3 h-3 text-rose-400" />
+                          ) : (
+                            <ImageIcon className="w-3 h-3 text-cyan-400" />
+                          )}
+                          Ver comprovante
+                        </button>
+                      )}
                     </p>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -1059,6 +1244,15 @@ export function PessoasView({
           </div>
         )}
       </section>
+
+      {comprovanteModal && (
+        <ComprovanteViewerModal
+          src={comprovanteModal.src}
+          titulo={comprovanteModal.titulo}
+          nomeArquivo={comprovanteModal.nomeArquivo}
+          onFechar={() => setComprovanteModal(null)}
+        />
+      )}
     </div>
   );
 }

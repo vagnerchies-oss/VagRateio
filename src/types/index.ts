@@ -69,7 +69,8 @@ export interface Despesa {
   valor_total: number; // sempre reconciliado com a soma dos itens
   origem: 'manual' | 'cupom_ia';
   observacoes?: string;
-  foto_comprovante?: string; // imagem JPEG compactada (DataURL) para auditoria
+  foto_comprovante?: string; // DataURL de imagem (JPEG compactado) ou PDF para auditoria
+  comprovante_nome?: string; // nome original do arquivo anexado (ex.: comprovante-pix.pdf)
   itens: ItemDespesa[];
   created_at: string;
   updated_at: string;
@@ -86,6 +87,8 @@ export interface Adiantamento {
   status?: StatusAdiantamento; // padrão: 'confirmado' (retrocompatibilidade)
   observacoes?: string;
   despesa_id?: string; // vínculo opcional quando o adiantamento quita a cota de uma despesa pendente
+  comprovante?: string; // DataURL de imagem (JPEG compactado) ou PDF do comprovante PIX
+  comprovante_nome?: string; // nome original do arquivo anexado
   created_at: string;
 }
 

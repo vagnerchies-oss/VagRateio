@@ -13,12 +13,12 @@ O **RateioDeDespesas** é uma aplicação web PWA (React 19 + Vite + TypeScript)
 
 ## 2. Ativos a proteger
 
-| Ativo | Onde reside | Sensibilidade |
-|-------|-------------|---------------|
-| Chave da API Google Gemini (BYOK) | `localStorage` (`rateio_gemini_api_key`), estado React, requisições HTTPS | Alta (uso financeiro/cota da conta Google do usuário) |
-| Dados financeiros e chaves Pix (CPF, telefone, e-mail) | IndexedDB, arquivos JSON/CSV/XLSX/PDF exportados, área de transferência (*clipboard*) | Média–Alta (PII / privacidade) |
-| Integridade dos cálculos de rateio e saldos | Memória / IndexedDB / relatórios PDF e planilhas | Alta (precisão financeira e invariante soma-zero) |
-| Integridade do artefato publicado (`./dist`) | Pipeline GitHub Actions → GitHub Pages | Alta (qualquer comprometimento expõe todas as chaves BYOK e dados dos usuários) |
+| Ativo                                                  | Onde reside                                                                           | Sensibilidade                                                                   |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Chave da API Google Gemini (BYOK)                      | `localStorage` (`rateio_gemini_api_key`), estado React, requisições HTTPS             | Alta (uso financeiro/cota da conta Google do usuário)                           |
+| Dados financeiros e chaves Pix (CPF, telefone, e-mail) | IndexedDB, arquivos JSON/CSV/XLSX/PDF exportados, área de transferência (*clipboard*) | Média–Alta (PII / privacidade)                                                  |
+| Integridade dos cálculos de rateio e saldos            | Memória / IndexedDB / relatórios PDF e planilhas                                      | Alta (precisão financeira e invariante soma-zero)                               |
+| Integridade do artefato publicado (`./dist`)           | Pipeline GitHub Actions → GitHub Pages                                                | Alta (qualquer comprometimento expõe todas as chaves BYOK e dados dos usuários) |
 
 ## 3. Fronteiras de confiança (*Trust Boundaries*)
 
