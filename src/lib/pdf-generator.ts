@@ -3,7 +3,12 @@ import autoTable from 'jspdf-autotable';
 import { PDFDocument } from 'pdf-lib';
 import type { Adiantamento, Despesa, Evento, Participante, ResumoEvento } from '../types';
 import { formatarDataBR, formatarPeriodoEvento, obterDataLocalHoje } from './date';
-import { isPdfDataUrl } from './image';
+import {
+  isPdfDataUrl,
+  labelTipoAnexo,
+  obterAnexosAdiantamento,
+  obterAnexosDespesa,
+} from './image';
 import { formatarBRL } from './money';
 import {
   agruparItensPorCategoria,
@@ -108,31 +113,37 @@ function coletarItensComprovante(
   mapaNome: Map<string, string>
 ): ItemComprovantePdf[] {
   return [
-    ...despesas
-      .filter((d) => Boolean(d.foto_comprovante))
-      .map((d) => {
-        const pagador = d.pagador_id ? mapaNome.get(d.pagador_id) ?? '?' : 'A definir';
-        const statusLabel = d.status === 'pendente' ? 'Pendente' : 'Paga';
+    ...despesas.flatMap((d) => {
+      const anexos = obterAnexosDespesa(d);
+      const pagador = d.pagador_id ? mapaNome.get(d.pagador_id) ?? '?' : 'A definir';
+      const statusLabel = d.status === 'pendente' ? 'Pendente' : 'Paga';
+      return anexos.map((anexo, idx) => {
+        const tipoLabel = labelTipoAnexo(anexo.tipo);
+        const sufixoParte = anexos.length > 1 ? ` (${idx + 1}/${anexos.length})` : '';
         return {
-          titulo: `Despesa: ${d.estabelecimento} — ${formatarBRL(d.valor_total)}`,
-          subtitulo: `${formatarDataBR(d.data_despesa)}  ·  ${d.status === 'pendente' ? 'Resp.' : 'Pago por'}: ${pagador}  ·  ${statusLabel}  ·  ${d.forma_pagamento}`,
-          dataUrl: d.foto_comprovante!,
-          nomeArquivo: d.comprovante_nome,
+          titulo: `Despesa: ${d.estabelecimento} — ${tipoLabel}${sufixoParte}`,
+          subtitulo: `${formatarBRL(d.valor_total)}  ·  ${formatarDataBR(d.data_despesa)}  ·  ${d.status === 'pendente' ? 'Resp.' : 'Pago por'}: ${pagador}  ·  ${statusLabel}  ·  Arquivo: ${anexo.nome}`,
+          dataUrl: anexo.data_url,
+          nomeArquivo: anexo.nome,
         };
-      }),
-    ...adiantamentos
-      .filter((a) => Boolean(a.comprovante))
-      .map((a) => {
-        const origem = mapaNome.get(a.origem_id) ?? '?';
-        const destino = mapaNome.get(a.destino_id) ?? '?';
-        const statusLabel = a.status === 'previsto' ? 'Previsto' : 'Confirmado';
+      });
+    }),
+    ...adiantamentos.flatMap((a) => {
+      const anexos = obterAnexosAdiantamento(a);
+      const origem = mapaNome.get(a.origem_id) ?? '?';
+      const destino = mapaNome.get(a.destino_id) ?? '?';
+      const statusLabel = a.status === 'previsto' ? 'Previsto' : 'Confirmado';
+      return anexos.map((anexo, idx) => {
+        const tipoLabel = labelTipoAnexo(anexo.tipo);
+        const sufixoParte = anexos.length > 1 ? ` (${idx + 1}/${anexos.length})` : '';
         return {
-          titulo: `Adiantamento: ${origem} -> ${destino} — ${formatarBRL(a.valor)}`,
-          subtitulo: `${formatarDataBR(a.data)}  ·  ${statusLabel}  ·  ${a.forma_pagamento}${a.observacoes ? `  ·  ${a.observacoes}` : ''}`,
-          dataUrl: a.comprovante!,
-          nomeArquivo: a.comprovante_nome,
+          titulo: `Adiantamento: ${origem} -> ${destino} — ${tipoLabel}${sufixoParte}`,
+          subtitulo: `${formatarBRL(a.valor)}  ·  ${formatarDataBR(a.data)}  ·  ${statusLabel}  ·  ${a.forma_pagamento}${a.observacoes ? `  ·  ${a.observacoes}` : ''}  ·  Arquivo: ${anexo.nome}`,
+          dataUrl: anexo.data_url,
+          nomeArquivo: anexo.nome,
         };
-      }),
+      });
+    }),
   ];
 }
 

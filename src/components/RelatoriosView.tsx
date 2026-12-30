@@ -16,7 +16,12 @@ import {
   exportarEventoXlsx,
   gerarTextoWhatsApp,
 } from '../lib/exporters';
-import { isPdfDataUrl } from '../lib/image';
+import {
+  isPdfDataUrl,
+  labelTipoAnexo,
+  obterAnexosAdiantamento,
+  obterAnexosDespesa,
+} from '../lib/image';
 import { formatarBRL } from '../lib/money';
 import { baixarRelatorioPdf } from '../lib/pdf-generator';
 import {
@@ -113,17 +118,35 @@ export function RelatoriosView({
     [despesas, participantes, adiantamentos]
   );
 
-  const despesasComFoto = useMemo(
-    () => despesas.filter((d) => Boolean(d.foto_comprovante)),
+  const anexosDespesas = useMemo(
+    () =>
+      despesas.flatMap((d) => {
+        const lista = obterAnexosDespesa(d);
+        return lista.map((anexo, idx) => ({
+          despesa: d,
+          anexo,
+          indice: idx + 1,
+          totalNoObjeto: lista.length,
+        }));
+      }),
     [despesas]
   );
 
-  const adiantamentosComComprovante = useMemo(
-    () => adiantamentos.filter((a) => Boolean(a.comprovante)),
+  const anexosAdiantamentos = useMemo(
+    () =>
+      adiantamentos.flatMap((a) => {
+        const lista = obterAnexosAdiantamento(a);
+        return lista.map((anexo, idx) => ({
+          adiantamento: a,
+          anexo,
+          indice: idx + 1,
+          totalNoObjeto: lista.length,
+        }));
+      }),
     [adiantamentos]
   );
 
-  const totalComprovantes = despesasComFoto.length + adiantamentosComComprovante.length;
+  const totalComprovantes = anexosDespesas.length + anexosAdiantamentos.length;
 
   const handleCompartilhar = async () => {
     const texto =
@@ -1265,33 +1288,39 @@ export function RelatoriosView({
       {subAtiva === 'comprovantes' && (
         <section className="space-y-4">
           <p className="text-xs text-slate-400 print:text-black">
-            {totalComprovantes} comprovante(s) arquivado(s) ({despesasComFoto.length} de despesa · {adiantamentosComComprovante.length} de adiantamento).
+            {totalComprovantes} anexo(s) arquivado(s) ({anexosDespesas.length} de despesa · {anexosAdiantamentos.length} de adiantamento).
           </p>
 
           {totalComprovantes === 0 ? (
             <div className="rounded-xl bg-[#0c131f] border border-slate-800 p-8 text-center text-xs text-slate-400 print:bg-white print:text-black">
-              Nenhum comprovante (imagem ou PDF) foi arquivado ainda. Anexe comprovantes PIX ou notas fiscais em <strong>Despesas</strong>, <strong>Cupom</strong> ou <strong>Adiantamentos</strong>.
+              Nenhum comprovante (imagem ou PDF) foi arquivado ainda. Anexe cupons, várias fotos ou comprovantes PIX em <strong>Despesas</strong>, <strong>Cupom</strong> ou <strong>Adiantamentos</strong>.
             </div>
           ) : (
             <div className="space-y-5">
-              {despesasComFoto.length > 0 && (
+              {anexosDespesas.length > 0 && (
                 <div className="space-y-3">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 print:text-black">
-                    Comprovantes de Despesas ({despesasComFoto.length})
+                    Anexos de Despesas ({anexosDespesas.length})
                   </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {despesasComFoto.map((d) => {
+                    {anexosDespesas.map(({ despesa: d, anexo, indice, totalNoObjeto }) => {
                       const pagador = d.pagador_id
                         ? mapaNome.get(d.pagador_id) ?? 'Desconhecido'
                         : 'A definir';
-                      const ehPdf = isPdfDataUrl(d.foto_comprovante);
+                      const ehPdf = isPdfDataUrl(anexo.data_url);
+                      const rotuloAnexo = `${labelTipoAnexo(anexo.tipo)}${
+                        totalNoObjeto > 1 ? ` (${indice}/${totalNoObjeto})` : ''
+                      }`;
                       return (
                         <article
-                          key={d.id}
+                          key={`${d.id}-${anexo.id}`}
                           className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
                         >
                           <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
                             <div className="min-w-0">
+                              <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 print:text-black">
+                                Despesa · {rotuloAnexo}
+                              </p>
                               <h3 className="text-xs font-bold text-white truncate print:text-black">
                                 {d.estabelecimento}
                               </h3>
@@ -1309,9 +1338,9 @@ export function RelatoriosView({
                             type="button"
                             onClick={() =>
                               setFotoModal({
-                                src: d.foto_comprovante!,
-                                titulo: `${d.estabelecimento} (${formatarBRL(d.valor_total)})`,
-                                nomeArquivo: d.comprovante_nome,
+                                src: anexo.data_url,
+                                titulo: `Despesa: ${d.estabelecimento} — ${rotuloAnexo}`,
+                                nomeArquivo: anexo.nome,
                               })
                             }
                             className="relative group block w-full bg-slate-950 p-4 print:bg-white"
@@ -1321,7 +1350,7 @@ export function RelatoriosView({
                               <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
                                 <FileText className="w-10 h-10 text-rose-400 print:text-black" />
                                 <span className="text-xs font-semibold truncate max-w-full">
-                                  {d.comprovante_nome || 'comprovante.pdf'}
+                                  {anexo.nome}
                                 </span>
                                 <span className="text-[10px] text-cyan-300 print:hidden">
                                   Toque para visualizar ou baixar
@@ -1330,8 +1359,8 @@ export function RelatoriosView({
                             ) : (
                               <>
                                 <img
-                                  src={d.foto_comprovante}
-                                  alt={`Nota fiscal ${d.estabelecimento}`}
+                                  src={anexo.data_url}
+                                  alt={`${rotuloAnexo} - ${d.estabelecimento}`}
                                   className="w-full max-h-80 object-contain mx-auto rounded"
                                 />
                                 <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">
@@ -1347,23 +1376,29 @@ export function RelatoriosView({
                 </div>
               )}
 
-              {adiantamentosComComprovante.length > 0 && (
+              {anexosAdiantamentos.length > 0 && (
                 <div className="space-y-3">
                   <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 print:text-black">
-                    Comprovantes de Adiantamentos ({adiantamentosComComprovante.length})
+                    Anexos de Adiantamentos ({anexosAdiantamentos.length})
                   </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {adiantamentosComComprovante.map((a) => {
+                    {anexosAdiantamentos.map(({ adiantamento: a, anexo, indice, totalNoObjeto }) => {
                       const origem = mapaNome.get(a.origem_id) ?? '?';
                       const destino = mapaNome.get(a.destino_id) ?? '?';
-                      const ehPdf = isPdfDataUrl(a.comprovante);
+                      const ehPdf = isPdfDataUrl(anexo.data_url);
+                      const rotuloAnexo = `${labelTipoAnexo(anexo.tipo)}${
+                        totalNoObjeto > 1 ? ` (${indice}/${totalNoObjeto})` : ''
+                      }`;
                       return (
                         <article
-                          key={a.id}
+                          key={`${a.id}-${anexo.id}`}
                           className="rounded-xl bg-[#0c131f] border border-slate-800 overflow-hidden print-avoid-break print:bg-white print:border-slate-300"
                         >
                           <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
                             <div className="min-w-0">
+                              <p className="text-[10px] font-semibold uppercase tracking-wider text-teal-400 print:text-black">
+                                Adiantamento · {rotuloAnexo}
+                              </p>
                               <h3 className="text-xs font-bold text-white truncate print:text-black">
                                 {origem} → {destino}
                               </h3>
@@ -1380,9 +1415,9 @@ export function RelatoriosView({
                             type="button"
                             onClick={() =>
                               setFotoModal({
-                                src: a.comprovante!,
-                                titulo: `Adiantamento ${origem} → ${destino} (${formatarBRL(a.valor)})`,
-                                nomeArquivo: a.comprovante_nome,
+                                src: anexo.data_url,
+                                titulo: `Adiantamento: ${origem} → ${destino} — ${rotuloAnexo}`,
+                                nomeArquivo: anexo.nome,
                               })
                             }
                             className="relative group block w-full bg-slate-950 p-4 print:bg-white"
@@ -1392,7 +1427,7 @@ export function RelatoriosView({
                               <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
                                 <FileText className="w-10 h-10 text-rose-400 print:text-black" />
                                 <span className="text-xs font-semibold truncate max-w-full">
-                                  {a.comprovante_nome || 'comprovante.pdf'}
+                                  {anexo.nome}
                                 </span>
                                 <span className="text-[10px] text-cyan-300 print:hidden">
                                   Toque para visualizar ou baixar
@@ -1401,8 +1436,8 @@ export function RelatoriosView({
                             ) : (
                               <>
                                 <img
-                                  src={a.comprovante}
-                                  alt={`Comprovante ${origem} para ${destino}`}
+                                  src={anexo.data_url}
+                                  alt={`${rotuloAnexo} - ${origem} para ${destino}`}
                                   className="w-full max-h-80 object-contain mx-auto rounded"
                                 />
                                 <span className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity print:hidden">

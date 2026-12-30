@@ -1,3 +1,5 @@
+import type { Adiantamento, AnexoArquivo, Despesa, TipoAnexo } from '../types';
+
 /**
  * Verifica se um DataURL representa um arquivo PDF.
  */
@@ -145,4 +147,50 @@ export function baixarComprovanteDataUrl(dataUrl: string, nomeSugerido?: string)
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+export function labelTipoAnexo(tipo: TipoAnexo): string {
+  if (tipo === 'cupom') return 'Cupom / Nota';
+  if (tipo === 'comprovante_pix') return 'Comprovante PIX';
+  return 'Anexo';
+}
+
+/**
+ * Retorna todos os anexos de uma despesa (suportando múltiplos anexos e o campo legado único).
+ */
+export function obterAnexosDespesa(d: Pick<Despesa, 'id' | 'origem' | 'anexos' | 'foto_comprovante' | 'comprovante_nome'>): AnexoArquivo[] {
+  if (d.anexos && d.anexos.length > 0) return d.anexos;
+  if (d.foto_comprovante) {
+    return [
+      {
+        id: `legacy-${d.id}`,
+        data_url: d.foto_comprovante,
+        nome:
+          d.comprovante_nome ||
+          (isPdfDataUrl(d.foto_comprovante) ? 'comprovante.pdf' : 'comprovante.jpg'),
+        tipo: d.origem === 'cupom_ia' ? 'cupom' : 'comprovante_pix',
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * Retorna todos os anexos de um adiantamento (suportando múltiplos anexos e o campo legado único).
+ */
+export function obterAnexosAdiantamento(a: Pick<Adiantamento, 'id' | 'anexos' | 'comprovante' | 'comprovante_nome'>): AnexoArquivo[] {
+  if (a.anexos && a.anexos.length > 0) return a.anexos;
+  if (a.comprovante) {
+    return [
+      {
+        id: `legacy-${a.id}`,
+        data_url: a.comprovante,
+        nome:
+          a.comprovante_nome ||
+          (isPdfDataUrl(a.comprovante) ? 'comprovante-pix.pdf' : 'comprovante-pix.jpg'),
+        tipo: 'comprovante_pix',
+      },
+    ];
+  }
+  return [];
 }

@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Info,
   KeyRound,
   ShieldCheck,
   Trash2,
@@ -282,7 +283,7 @@ export function AjustesView({
         <div className="flex items-start gap-2.5">
           <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
           <p className="text-[11px] text-slate-400 leading-relaxed">
-            Todos os dados de eventos, participantes, despesas e adiantamentos ficam armazenados localmente no IndexedDB do seu aparelho. Nenhuma foto de cupom é salva. Sem Supabase, sem servidor próprio.
+            Todos os dados de eventos, participantes, despesas, adiantamentos e comprovantes (imagens/PDFs) ficam armazenados localmente no IndexedDB do seu aparelho. Sem servidor próprio.
           </p>
         </div>
         {onLimparTodosDados && (
@@ -296,6 +297,21 @@ export function AjustesView({
             {limpandoDados ? 'Apagando...' : 'Apagar todos os dados locais'}
           </button>
         )}
+      </section>
+      {/* Versão do software */}
+      <section className="rounded-2xl bg-slate-900/40 border border-slate-800/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 text-slate-300">
+          <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+          <span className="font-semibold">RateioDeDespesas</span>
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[11px] text-slate-400 tabular-nums">
+          <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-cyan-300 font-semibold">
+            v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0'}
+          </span>
+          <span>
+            Build {typeof __BUILD_DATE__ !== 'undefined' ? __BUILD_DATE__ : 'dev'}
+          </span>
+        </div>
       </section>
     </div>
   );

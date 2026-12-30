@@ -18,7 +18,7 @@ import {
 import type { Adiantamento, Despesa, Participante } from '../types';
 import { CATEGORIAS_EVENTO, obterCorCategoria } from '../lib/categories';
 import { formatarDataBR } from '../lib/date';
-import { isPdfDataUrl } from '../lib/image';
+import { isPdfDataUrl, labelTipoAnexo, obterAnexosDespesa } from '../lib/image';
 import { deCentavos, formatarBRL } from '../lib/money';
 import { calcularCotasDespesa } from '../lib/split';
 import { ComprovanteViewerModal } from './ComprovanteViewerModal';
@@ -230,6 +230,7 @@ export function DespesasView({
                   (acc, cents) => acc + cents,
                   0
                 );
+                const anexosDespesa = obterAnexosDespesa(d);
                 const pctRecebido =
                   totalDespesaCents > 0
                     ? Math.min(100, Math.round((valorRecebidoCents / totalDespesaCents) * 100))
@@ -265,12 +266,16 @@ export function DespesasView({
                               Cupom
                             </span>
                           )}
-                          {d.foto_comprovante && (
+                          {anexosDespesa.length > 0 && (
                             <span
-                              title="Possui comprovante anexado"
+                              title="Possui comprovante(s) anexado(s)"
                               className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-semibold text-cyan-300 shrink-0"
                             >
-                              {isPdfDataUrl(d.foto_comprovante) ? (
+                              {anexosDespesa.length > 1 ? (
+                                <>
+                                  <ImageIcon className="w-2.5 h-2.5" /> {anexosDespesa.length} anexos
+                                </>
+                              ) : isPdfDataUrl(anexosDespesa[0].data_url) ? (
                                 <>
                                   <FileText className="w-2.5 h-2.5" /> PDF
                                 </>
@@ -502,26 +507,30 @@ export function DespesasView({
                         )}
 
                         <div className="pt-2 flex flex-wrap justify-end gap-2">
-                          {d.foto_comprovante && (
+                          {anexosDespesa.map((anexo, idx) => (
                             <button
+                              key={anexo.id}
                               type="button"
                               onClick={() =>
                                 setFotoModal({
-                                  src: d.foto_comprovante!,
-                                  titulo: d.estabelecimento,
-                                  nomeArquivo: d.comprovante_nome,
+                                  src: anexo.data_url,
+                                  titulo: `${d.estabelecimento} — ${labelTipoAnexo(anexo.tipo)}${
+                                    anexosDespesa.length > 1 ? ` (${idx + 1}/${anexosDespesa.length})` : ''
+                                  }`,
+                                  nomeArquivo: anexo.nome,
                                 })
                               }
                               className="px-3 py-1.5 rounded-lg bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-700/40 text-cyan-200 text-xs font-medium flex items-center gap-1"
                             >
-                              {isPdfDataUrl(d.foto_comprovante) ? (
+                              {isPdfDataUrl(anexo.data_url) ? (
                                 <FileText className="w-3.5 h-3.5" />
                               ) : (
                                 <ImageIcon className="w-3.5 h-3.5" />
                               )}{' '}
-                              Ver comprovante
+                              {labelTipoAnexo(anexo.tipo)}
+                              {anexosDespesa.length > 1 ? ` ${idx + 1}` : ''}
                             </button>
-                          )}
+                          ))}
                           {!encerrado && (
                             <>
                               {ehPendente && (

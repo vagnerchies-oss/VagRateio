@@ -27,6 +27,15 @@ export type StatusDespesa = 'paga' | 'pendente';
 
 export type StatusAdiantamento = 'confirmado' | 'previsto';
 
+export type TipoAnexo = 'cupom' | 'comprovante_pix' | 'outro';
+
+export interface AnexoArquivo {
+  id: string;
+  data_url: string;
+  nome: string;
+  tipo: TipoAnexo;
+}
+
 export interface Evento {
   id: string;
   nome: string;
@@ -69,8 +78,9 @@ export interface Despesa {
   valor_total: number; // sempre reconciliado com a soma dos itens
   origem: 'manual' | 'cupom_ia';
   observacoes?: string;
-  foto_comprovante?: string; // DataURL de imagem (JPEG compactado) ou PDF para auditoria
-  comprovante_nome?: string; // nome original do arquivo anexado (ex.: comprovante-pix.pdf)
+  foto_comprovante?: string; // legado: DataURL único (retrocompatibilidade)
+  comprovante_nome?: string; // legado: nome do arquivo único
+  anexos?: AnexoArquivo[]; // múltiplos anexos: cupons (várias fotos), comprovante PIX, PDFs
   itens: ItemDespesa[];
   created_at: string;
   updated_at: string;
@@ -87,8 +97,9 @@ export interface Adiantamento {
   status?: StatusAdiantamento; // padrão: 'confirmado' (retrocompatibilidade)
   observacoes?: string;
   despesa_id?: string; // vínculo opcional quando o adiantamento quita a cota de uma despesa pendente
-  comprovante?: string; // DataURL de imagem (JPEG compactado) ou PDF do comprovante PIX
-  comprovante_nome?: string; // nome original do arquivo anexado
+  comprovante?: string; // legado: DataURL único (retrocompatibilidade)
+  comprovante_nome?: string; // legado: nome do arquivo único
+  anexos?: AnexoArquivo[]; // múltiplos anexos (imagens e PDFs de comprovante PIX)
   created_at: string;
 }
 

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   FORMAS_PAGAMENTO,
+  type AnexoArquivo,
   type Despesa,
   type FormaPagamento,
   type ItemDespesa,
@@ -34,6 +35,7 @@ import {
   somarValores,
 } from '../lib/money';
 import { gerarId } from '../lib/storage';
+import { AnexosEditor } from './AnexosEditor';
 import { CurrencyInput } from './CurrencyInput';
 
 interface ScanCupomViewProps {
@@ -70,6 +72,7 @@ export function ScanCupomView({
   const [modeloUtilizado, setModeloUtilizado] = useState('');
   const [itens, setItens] = useState<ItemDespesa[]>([]);
   const [fotoComprovante, setFotoComprovante] = useState<string | null>(null);
+  const [anexosExtras, setAnexosExtras] = useState<AnexoArquivo[]>([]);
   const [zoomAberto, setZoomAberto] = useState(false);
 
   const [carregando, setCarregando] = useState(false);
@@ -229,6 +232,19 @@ export function ScanCupomView({
     }
 
     const agora = new Date().toISOString();
+    const anexosFinais: AnexoArquivo[] = [
+      ...(fotoComprovante
+        ? [
+            {
+              id: gerarId(),
+              data_url: fotoComprovante,
+              nome: `${(estabelecimento.trim() || 'cupom').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`,
+              tipo: 'cupom' as const,
+            },
+          ]
+        : []),
+      ...anexosExtras,
+    ];
     const despesa: Despesa = {
       id: gerarId(),
       evento_id: eventoId,
@@ -238,7 +254,7 @@ export function ScanCupomView({
       forma_pagamento: formaPagamento,
       valor_total: somaItens,
       origem: 'cupom_ia',
-      foto_comprovante: fotoComprovante ?? undefined,
+      anexos: anexosFinais.length > 0 ? anexosFinais : undefined,
       itens,
       created_at: agora,
       updated_at: agora,
@@ -251,6 +267,7 @@ export function ScanCupomView({
       setTotalLidoNota(undefined);
       setEstabelecimento('');
       setFotoComprovante(null);
+      setAnexosExtras([]);
       setZoomAberto(false);
       onConcluido();
     } catch (err) {
@@ -434,6 +451,14 @@ export function ScanCupomView({
                 </div>
               </div>
             )}
+
+            <AnexosEditor
+              anexos={anexosExtras}
+              onChange={setAnexosExtras}
+              tituloObjeto={estabelecimento.trim() || 'Cupom Fiscal'}
+              tipoPadrao="cupom"
+              label="Mais fotos do cupom longo ou comprovante PIX (opcional)"
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input

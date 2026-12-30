@@ -1,18 +1,9 @@
-import React, { useRef, useState } from 'react';
-import {
-  CalendarDays,
-  FileText,
-  Image as ImageIcon,
-  Paperclip,
-  Plus,
-  Search,
-  Trash2,
-  Users,
-  X,
-} from 'lucide-react';
+import React, { useState } from 'react';
+import { CalendarDays, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import {
   FORMAS_PAGAMENTO,
   UNIDADES_ITEM,
+  type AnexoArquivo,
   type Despesa,
   type FormaPagamento,
   type ItemDespesa,
@@ -22,9 +13,9 @@ import {
 import { CATEGORIAS_EVENTO, autoCategorizarItem } from '../lib/categories';
 import { obterDataLocalHoje } from '../lib/date';
 import { formatarBRL, somarValores, arredondarMoeda, dividirValor } from '../lib/money';
-import { isPdfDataUrl, processarComprovanteParaAuditoria } from '../lib/image';
+import { obterAnexosDespesa } from '../lib/image';
 import { gerarId } from '../lib/storage';
-import { ComprovanteViewerModal } from './ComprovanteViewerModal';
+import { AnexosEditor } from './AnexosEditor';
 import { CurrencyInput } from './CurrencyInput';
 import { MatrizRefeicoesModal } from './MatrizRefeicoesModal';
 
@@ -82,28 +73,9 @@ export function ModalDespesa({
   const [erro, setErro] = useState('');
   const [buscaParticipante, setBuscaParticipante] = useState('');
   const [itemMatrizId, setItemMatrizId] = useState<string | null>(null);
-  const [fotoComprovante, setFotoComprovante] = useState<string | undefined>(
-    despesaInicial?.foto_comprovante
+  const [anexos, setAnexos] = useState<AnexoArquivo[]>(() =>
+    despesaInicial ? obterAnexosDespesa(despesaInicial) : []
   );
-  const [comprovanteNome, setComprovanteNome] = useState<string | undefined>(
-    despesaInicial?.comprovante_nome
-  );
-  const [vendoComprovante, setVendoComprovante] = useState(false);
-  const comprovanteRef = useRef<HTMLInputElement>(null);
-
-  const handleAnexarComprovante = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const res = await processarComprovanteParaAuditoria(file);
-      setFotoComprovante(res.dataUrl);
-      setComprovanteNome(res.nome);
-      setErro('');
-    } catch (err) {
-      setErro(err instanceof Error ? err.message : 'Erro ao anexar comprovante.');
-    }
-  };
 
   const totalCalculado = somarValores(itens.map((i) => i.valor_total));
 
@@ -209,8 +181,9 @@ export function ModalDespesa({
       valor_total: arredondarMoeda(somarValores(itensValidos.map((i) => i.valor_total))),
       origem: despesaInicial?.origem ?? 'manual',
       observacoes: observacoes.trim() || undefined,
-      foto_comprovante: fotoComprovante,
-      comprovante_nome: fotoComprovante ? comprovanteNome : undefined,
+      anexos: anexos.length > 0 ? anexos : undefined,
+      foto_comprovante: undefined,
+      comprovante_nome: undefined,
       itens: itensValidos.map((i) => ({
         ...i,
         descricao: i.descricao.trim() || tituloFinal,
@@ -685,64 +658,12 @@ export function ModalDespesa({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-300">
-              Comprovante / PIX / Nota (imagem ou PDF, opcional)
-            </label>
-            <input
-              ref={comprovanteRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.pdf"
-              className="hidden"
-              onChange={(e) => void handleAnexarComprovante(e)}
-            />
-            {fotoComprovante ? (
-              <div className="rounded-xl bg-slate-900/90 border border-cyan-500/30 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setVendoComprovante(true)}
-                  className="min-w-0 flex items-center gap-2 text-cyan-300 hover:underline text-left"
-                >
-                  {isPdfDataUrl(fotoComprovante) ? (
-                    <FileText className="w-4 h-4 text-rose-400 shrink-0" />
-                  ) : (
-                    <ImageIcon className="w-4 h-4 text-cyan-400 shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {comprovanteNome || (isPdfDataUrl(fotoComprovante) ? 'comprovante.pdf' : 'comprovante.jpg')}
-                  </span>
-                </button>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => comprovanteRef.current?.click()}
-                    className="text-[11px] text-slate-300 hover:text-white"
-                  >
-                    Trocar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFotoComprovante(undefined);
-                      setComprovanteNome(undefined);
-                    }}
-                    className="text-[11px] text-rose-400 hover:underline"
-                  >
-                    Remover
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => comprovanteRef.current?.click()}
-                className="w-full py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-dashed border-slate-700 text-slate-300 text-xs font-medium flex items-center justify-center gap-1.5"
-              >
-                <Paperclip className="w-3.5 h-3.5 text-cyan-400" />
-                Anexar imagem ou PDF do comprovante
-              </button>
-            )}
-          </div>
+          <AnexosEditor
+            anexos={anexos}
+            onChange={setAnexos}
+            tituloObjeto={estabelecimento.trim() || 'Despesa do evento'}
+            tipoPadrao="comprovante_pix"
+          />
         </div>
 
         <div className="px-5 py-3.5 border-t border-slate-800 bg-[#080d14]/80 flex items-center justify-end gap-2">
@@ -771,15 +692,6 @@ export function ModalDespesa({
             atualizarItem(itemMatrizAtual.id, { pesos, participantes_ids: ids })
           }
           onFechar={() => setItemMatrizId(null)}
-        />
-      )}
-
-      {vendoComprovante && fotoComprovante && (
-        <ComprovanteViewerModal
-          src={fotoComprovante}
-          titulo={estabelecimento.trim() || 'Comprovante da despesa'}
-          nomeArquivo={comprovanteNome}
-          onFechar={() => setVendoComprovante(false)}
         />
       )}
     </div>
