@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Adiantamento, Despesa, Participante } from '../../types';
 import {
+  calcularCotasDespesa,
   calcularResumoEvento,
   dividirCentavosExato,
   dividirCentavosPorPeso,
@@ -718,5 +719,52 @@ describe('dividirCentavosPorPeso', () => {
     expect(vagner.abatimento_cota_fixa_centavos).toBeLessThan(0);
     const somaCotas = resumo.por_participante.reduce((acc, r) => acc + r.cota_centavos, 0);
     expect(somaCotas).toBe(119500);
+  });
+
+  it('Agrupa itens com o mesmo rateio igualitário para evitar acúmulo de centavos de resto', () => {
+    const participantes = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'].map((id) =>
+      p(id, id.toUpperCase())
+    );
+    const todosIds = participantes.map((x) => x.id);
+    // 45 itens cujo resto por 7 acumularia dezenas de centavos nas mesmas pessoas
+    const itens = Array.from({ length: 45 }, (_, idx) => ({
+      id: `item-${idx}`,
+      descricao: `Produto ${idx + 1}`,
+      categoria: 'Alimentação',
+      quantidade: 1,
+      unidade: 'UN',
+      valor_unitario: 10.03,
+      valor_total: 10.03,
+      participantes_ids: todosIds,
+    }));
+    const despesas: Despesa[] = [
+      {
+        id: 'd-mercado',
+        evento_id: 'ev1',
+        pagador_id: 'p1',
+        status: 'paga',
+        estabelecimento: 'Supermercado',
+        data_despesa: '2026-12-30',
+        forma_pagamento: 'PIX',
+        valor_total: 451.35,
+        origem: 'cupom_ia',
+        created_at: '2026-12-30T00:00:00Z',
+        updated_at: '2026-12-30T00:00:00Z',
+        itens,
+      },
+    ];
+
+    const resumo = calcularResumoEvento(participantes, despesas, []);
+    expect(resumo.invariante_ok).toBe(true);
+    const cotas = resumo.por_participante.map((r) => r.cota_centavos);
+    const min = Math.min(...cotas);
+    const max = Math.max(...cotas);
+    expect(max - min).toBeLessThanOrEqual(1);
+    expect(cotas.reduce((a, b) => a + b, 0)).toBe(45135);
+
+    // O mesmo vale para calcularCotasDespesa (usado em despesas pendentes)
+    const cotasDespesa = Array.from(calcularCotasDespesa(despesas[0], participantes).values());
+    expect(Math.max(...cotasDespesa) - Math.min(...cotasDespesa)).toBeLessThanOrEqual(1);
+    expect(cotasDespesa.reduce((a, b) => a + b, 0)).toBe(45135);
   });
 });

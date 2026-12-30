@@ -24,6 +24,7 @@ import {
 } from '../lib/image';
 import { formatarBRL } from '../lib/money';
 import { baixarRelatorioPdf } from '../lib/pdf-generator';
+import { PdfPreviewImages } from './PdfPreviewImages';
 import {
   agruparItensPorCategoria,
   gerarTextoWhatsAppPendentes,
@@ -277,15 +278,11 @@ export function RelatoriosView({
                       title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
                     >
                       {ehPdf ? (
-                        <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
-                          <FileText className="w-10 h-10 text-rose-400 print:text-black" />
-                          <span className="text-xs font-semibold truncate max-w-full">
-                            {anexo.nome}
-                          </span>
-                          <span className="text-[10px] text-cyan-300 print:hidden">
-                            Toque para visualizar ou baixar
-                          </span>
-                        </div>
+                        <PdfPreviewImages
+                          dataUrl={anexo.data_url}
+                          nomeArquivo={anexo.nome}
+                          altPrefix={`${rotuloAnexo} - ${d.estabelecimento}`}
+                        />
                       ) : (
                         <>
                           <img
@@ -354,15 +351,11 @@ export function RelatoriosView({
                       title={ehPdf ? 'Abrir PDF' : 'Clique para ampliar'}
                     >
                       {ehPdf ? (
-                        <div className="py-6 flex flex-col items-center justify-center gap-2 text-slate-300 print:text-black">
-                          <FileText className="w-10 h-10 text-rose-400 print:text-black" />
-                          <span className="text-xs font-semibold truncate max-w-full">
-                            {anexo.nome}
-                          </span>
-                          <span className="text-[10px] text-cyan-300 print:hidden">
-                            Toque para visualizar ou baixar
-                          </span>
-                        </div>
+                        <PdfPreviewImages
+                          dataUrl={anexo.data_url}
+                          nomeArquivo={anexo.nome}
+                          altPrefix={`${rotuloAnexo} - ${origem} para ${destino}`}
+                        />
                       ) : (
                         <>
                           <img

@@ -9,6 +9,7 @@ import {
   obterAnexosAdiantamento,
   obterAnexosDespesa,
 } from './image';
+import { renderizarPdfComoImagens } from './pdf-to-image';
 import { formatarBRL } from './money';
 import {
   agruparItensPorCategoria,
@@ -157,41 +158,37 @@ function dataUrlParaBytes(dataUrl: string): Uint8Array {
   return bytes;
 }
 
-function renderizarAnexoNoJsPdf(
+function renderizarCabecalhoAnexo(
   doc: jsPDF,
   item: ItemComprovantePdf,
   idx: number,
+  largura: number,
+  yInicial: number,
+  sufixoPagina: string = ''
+): void {
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(0, 0, 0);
+  doc.text(`Anexo ${idx + 1}. ${item.titulo}${sufixoPagina}`, 12, yInicial);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(item.subtitulo, 12, yInicial + 4.5);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.3);
+  doc.line(12, yInicial + 6.5, largura - 12, yInicial + 6.5);
+}
+
+function desenharImagemNoJsPdf(
+  doc: jsPDF,
+  imgDataUrl: string,
   largura: number,
   yInicial: number
 ): void {
   const alturaPagina = doc.internal.pageSize.getHeight();
   const larguraUtil = largura - 24;
-  const y = yInicial;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(0, 0, 0);
-  doc.text(`Anexo ${idx + 1}. ${item.titulo}`, 12, y);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.text(item.subtitulo, 12, y + 4.5);
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.3);
-  doc.line(12, y + 6.5, largura - 12, y + 6.5);
-
-  if (isPdfDataUrl(item.dataUrl)) {
-    doc.setFontSize(8.5);
-    doc.text(
-      `Documento PDF anexado a seguir: ${item.nomeArquivo || 'comprovante.pdf'}`,
-      12,
-      y + 15
-    );
-    return;
-  }
-
-  const maxAlturaImg = alturaPagina - (y + 10) - 16;
+  const maxAlturaImg = alturaPagina - (yInicial + 10) - 16;
   try {
-    const props = doc.getImageProperties(item.dataUrl);
+    const props = doc.getImageProperties(imgDataUrl);
     const ratio = props.width && props.height ? props.width / props.height : 0.75;
     let imgW = larguraUtil;
     let imgH = imgW / ratio;
@@ -200,12 +197,53 @@ function renderizarAnexoNoJsPdf(
       imgW = imgH * ratio;
     }
     const imgX = 12 + (larguraUtil - imgW) / 2;
-    const format = item.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-    doc.addImage(item.dataUrl, format, imgX, y + 10, imgW, imgH);
+    const format = imgDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+    doc.addImage(imgDataUrl, format, imgX, yInicial + 10, imgW, imgH);
   } catch {
     doc.setFontSize(8);
-    doc.text('[Não foi possível renderizar esta imagem no PDF]', 12, y + 16);
+    doc.text('[Não foi possível renderizar esta imagem no PDF]', 12, yInicial + 16);
   }
+}
+
+async function renderizarAnexoNoJsPdf(
+  doc: jsPDF,
+  item: ItemComprovantePdf,
+  idx: number,
+  largura: number,
+  yInicial: number
+): Promise<boolean> {
+  if (!isPdfDataUrl(item.dataUrl)) {
+    renderizarCabecalhoAnexo(doc, item, idx, largura, yInicial);
+    desenharImagemNoJsPdf(doc, item.dataUrl, largura, yInicial);
+    return false;
+  }
+
+  // Converte cada página do PDF em imagem para embutir direto abaixo do cabeçalho do anexo
+  const paginasImg = await renderizarPdfComoImagens(item.dataUrl, {
+    scale: 1.6,
+    maxPaginas: 6,
+    qualidade: 0.85,
+  });
+
+  if (paginasImg.length > 0) {
+    paginasImg.forEach((imgDataUrl, pIdx) => {
+      if (pIdx > 0) doc.addPage();
+      const sufixo = paginasImg.length > 1 ? ` — pág. ${pIdx + 1}/${paginasImg.length}` : '';
+      renderizarCabecalhoAnexo(doc, item, idx, largura, pIdx === 0 ? yInicial : 16, sufixo);
+      desenharImagemNoJsPdf(doc, imgDataUrl, largura, pIdx === 0 ? yInicial : 16);
+    });
+    return false;
+  }
+
+  // Fallback caso não consiga rasterizar o PDF: mantém capa + mescla original via pdf-lib
+  renderizarCabecalhoAnexo(doc, item, idx, largura, yInicial);
+  doc.setFontSize(8.5);
+  doc.text(
+    `Documento PDF anexado a seguir: ${item.nomeArquivo || 'comprovante.pdf'}`,
+    12,
+    yInicial + 15
+  );
+  return true;
 }
 
 async function mesclarPdfsAnexados(
@@ -736,40 +774,35 @@ export async function baixarRelatorioPdf(params: {
       });
       y = getLastY(doc, y) + 6;
     }
-  } else if (tipo === 'comprovantes') {
+  }
+
+  const anexosParaMesclar: ItemComprovantePdf[] = [];
+
+  if (tipo === 'comprovantes') {
     const itensComprovante = coletarItensComprovante(despesas, adiantamentos, mapaNome);
     if (itensComprovante.length === 0) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.text('Nenhum comprovante/foto de nota arquivado neste evento.', 12, y + 4);
     } else {
-      itensComprovante.forEach((item, idx) => {
+      for (let idx = 0; idx < itensComprovante.length; idx++) {
         if (idx > 0) {
           doc.addPage();
           y = 16;
         }
-        renderizarAnexoNoJsPdf(doc, item, idx, largura, y);
-      });
+        const precisaMesclar = await renderizarAnexoNoJsPdf(doc, itensComprovante[idx], idx, largura, y);
+        if (precisaMesclar) anexosParaMesclar.push(itensComprovante[idx]);
+      }
     }
   }
 
   // Anexos de comprovantes no Relatório Geral (quando marcado)
-  const anexosParaMesclar: ItemComprovantePdf[] = [];
   if (tipo === 'geral' && incluirAnexos) {
     const itensComprovante = coletarItensComprovante(despesas, adiantamentos, mapaNome);
-    itensComprovante.forEach((item, idx) => {
+    for (let idx = 0; idx < itensComprovante.length; idx++) {
       doc.addPage();
-      renderizarAnexoNoJsPdf(doc, item, idx, largura, 16);
-      if (isPdfDataUrl(item.dataUrl)) {
-        anexosParaMesclar.push(item);
-      }
-    });
-  } else if (tipo === 'comprovantes') {
-    const itensComprovante = coletarItensComprovante(despesas, adiantamentos, mapaNome);
-    for (const item of itensComprovante) {
-      if (isPdfDataUrl(item.dataUrl)) {
-        anexosParaMesclar.push(item);
-      }
+      const precisaMesclar = await renderizarAnexoNoJsPdf(doc, itensComprovante[idx], idx, largura, 16);
+      if (precisaMesclar) anexosParaMesclar.push(itensComprovante[idx]);
     }
   }
 

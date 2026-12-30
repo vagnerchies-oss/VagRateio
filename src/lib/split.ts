@@ -93,6 +93,54 @@ export function dividirCentavosPorPeso(
 }
 
 /**
+ * Agrupa itens com o mesmo rateio igualitário (sem pesos customizados) antes de dividir,
+ * evitando acúmulo de centavos de resto nas mesmas pessoas em cupons com muitos itens.
+ * Itens com pesos proporcionais são divididos individualmente pelo método de Hamilton.
+ */
+function acumularCotasItens(
+  itens: Despesa['itens'],
+  mapaValidos: Set<string>,
+  todosIds: string[],
+  destino: Map<string, number>,
+  gruposIguaisExterno?: Map<string, { ids: string[]; totalCentavos: number }>
+): void {
+  const gruposIguais =
+    gruposIguaisExterno ?? new Map<string, { ids: string[]; totalCentavos: number }>();
+
+  for (const item of itens) {
+    const itemCentavos = paraCentavos(item.valor_total);
+    const validos = item.participantes_ids.filter((id) => mapaValidos.has(id));
+    const alvoIds = Array.from(new Set(validos.length > 0 ? validos : todosIds)).sort();
+    if (alvoIds.length === 0) continue;
+
+    if (!item.pesos) {
+      const chave = alvoIds.join('|');
+      const atual = gruposIguais.get(chave);
+      if (atual) {
+        atual.totalCentavos += itemCentavos;
+      } else {
+        gruposIguais.set(chave, { ids: alvoIds, totalCentavos: itemCentavos });
+      }
+      continue;
+    }
+
+    const divisao = dividirCentavosPorPeso(itemCentavos, alvoIds, item.pesos);
+    for (const [pid, parteCents] of divisao.entries()) {
+      destino.set(pid, (destino.get(pid) ?? 0) + parteCents);
+    }
+  }
+
+  if (!gruposIguaisExterno) {
+    for (const grupo of gruposIguais.values()) {
+      const divisao = dividirCentavosExato(grupo.totalCentavos, grupo.ids);
+      for (const [pid, parteCents] of divisao.entries()) {
+        destino.set(pid, (destino.get(pid) ?? 0) + parteCents);
+      }
+    }
+  }
+}
+
+/**
  * Calcula a cota exata em centavos de cada participante que entra no rateio de uma despesa.
  */
 export function calcularCotasDespesa(
@@ -102,17 +150,7 @@ export function calcularCotasDespesa(
   const resultado = new Map<string, number>();
   const mapaValidos = new Set(participantes.map((p) => p.id));
   const todosIds = participantes.map((p) => p.id);
-
-  for (const item of despesa.itens) {
-    const itemCentavos = paraCentavos(item.valor_total);
-    const validos = item.participantes_ids.filter((id) => mapaValidos.has(id));
-    const alvoIds = validos.length > 0 ? validos : todosIds;
-    const divisao = dividirCentavosPorPeso(itemCentavos, alvoIds, item.pesos);
-    for (const [pid, parteCents] of divisao.entries()) {
-      resultado.set(pid, (resultado.get(pid) ?? 0) + parteCents);
-    }
-  }
-
+  acumularCotasItens(despesa.itens, mapaValidos, todosIds, resultado);
   return resultado;
 }
 
@@ -152,6 +190,9 @@ export function calcularResumoEvento(
   let totalPendenteCentavos = 0;
   let totalItens = 0;
   const catTotais = new Map<string, { valor: number; qtd: number }>();
+  const mapaValidosIds = new Set(participantesUnicos.map((p) => p.id));
+  const todosIdsUnicos = participantesUnicos.map((p) => p.id);
+  const gruposIguaisPagas = new Map<string, { ids: string[]; totalCentavos: number }>();
 
   // Soma dos adiantamentos confirmados já vinculados a cada despesa pendente, por participante (origem)
   const pagoParcialPorDespesaPessoa = new Map<string, number>();
@@ -177,22 +218,7 @@ export function calcularResumoEvento(
       const itemCentavos = paraCentavos(item.valor_total);
       despesaCentavos += itemCentavos;
 
-      const participantesValidos = item.participantes_ids.filter((id) =>
-        mapaParticipantes.has(id)
-      );
-      const alvoIds =
-        participantesValidos.length > 0
-          ? participantesValidos
-          : participantes.map((p) => p.id);
-
-      const divisao = dividirCentavosPorPeso(itemCentavos, alvoIds, item.pesos);
-
-      if (ehPendente) {
-        for (const [pid, parteCents] of divisao.entries()) {
-          cotaPendDespesa.set(pid, (cotaPendDespesa.get(pid) ?? 0) + parteCents);
-        }
-        continue;
-      }
+      if (ehPendente) continue;
 
       totalItens += 1;
 
@@ -202,13 +228,10 @@ export function calcularResumoEvento(
         valor: atualCat.valor + itemCentavos,
         qtd: atualCat.qtd + 1,
       });
-
-      for (const [pid, parteCents] of divisao.entries()) {
-        cotaMap.set(pid, (cotaMap.get(pid) ?? 0) + parteCents);
-      }
     }
 
     if (ehPendente) {
+      acumularCotasItens(despesa.itens, mapaValidosIds, todosIdsUnicos, cotaPendDespesa);
       totalPendenteCentavos += despesaCentavos;
       // Abate do "previsto" individual o que a pessoa já pagou vinculado a esta despesa
       for (const [pid, parteCents] of cotaPendDespesa.entries()) {
@@ -219,6 +242,13 @@ export function calcularResumoEvento(
       continue;
     }
 
+    acumularCotasItens(
+      despesa.itens,
+      mapaValidosIds,
+      todosIdsUnicos,
+      cotaMap,
+      gruposIguaisPagas
+    );
     totalCentavos += despesaCentavos;
 
     if (mapaParticipantes.has(despesa.pagador_id)) {
@@ -226,6 +256,15 @@ export function calcularResumoEvento(
         despesa.pagador_id,
         (pagosMap.get(despesa.pagador_id) ?? 0) + despesaCentavos
       );
+    }
+  }
+
+  // Divide uma única vez cada grupo de itens com o mesmo rateio igualitário,
+  // mantendo a diferença máxima entre participantes em no máximo R$ 0,01.
+  for (const grupo of gruposIguaisPagas.values()) {
+    const divisao = dividirCentavosExato(grupo.totalCentavos, grupo.ids);
+    for (const [pid, parteCents] of divisao.entries()) {
+      cotaMap.set(pid, (cotaMap.get(pid) ?? 0) + parteCents);
     }
   }
 
