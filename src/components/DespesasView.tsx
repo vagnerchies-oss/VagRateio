@@ -138,6 +138,14 @@ export function DespesasView({
         return false;
       }
       return true;
+    }).sort((a, b) => {
+      const statusA = a.status === 'pendente' ? 0 : 1;
+      const statusB = b.status === 'pendente' ? 0 : 1;
+      if (statusA !== statusB) return statusA - statusB;
+      return (
+        (b.data_despesa ?? '').localeCompare(a.data_despesa ?? '') ||
+        (b.created_at ?? '').localeCompare(a.created_at ?? '')
+      );
     });
   }, [despesas, filtroPagador, filtroCategoria, filtroStatus]);
 
