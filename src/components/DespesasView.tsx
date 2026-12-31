@@ -36,6 +36,7 @@ import { calcularCotasDespesa } from '../lib/split';
 import { gerarId } from '../lib/storage';
 import { AnexosEditor } from './AnexosEditor';
 import { ComprovanteViewerModal } from './ComprovanteViewerModal';
+import { CurrencyInput } from './CurrencyInput';
 
 interface DespesasViewProps {
   participantes: Participante[];
@@ -100,6 +101,15 @@ export function DespesasView({
     pagamento: PagamentoParcialDespesa;
     nomePessoa: string;
     anexos: AnexoArquivo[];
+  } | null>(null);
+  const [valorParcialModal, setValorParcialModal] = useState<{
+    tipo: 'adiantamento' | 'direto';
+    despesa: Despesa;
+    nomePessoa: string;
+    cota: number;
+    valor: number;
+    adiantamento?: Adiantamento;
+    pagamento?: PagamentoParcialDespesa;
   } | null>(null);
   const [salvandoAnexoParcial, setSalvandoAnexoParcial] = useState(false);
 
@@ -571,11 +581,30 @@ export function DespesasView({
                                           {mapaNome.get(adExistente.destino_id) ?? '?'}
                                         </span>
                                       )}
+                                      {adExistente &&
+                                        Math.abs(adExistente.valor - valorCota) > 0.009 && (
+                                          <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9px] font-mono font-semibold text-amber-300 tabular-nums">
+                                            Pago: {formatarBRL(adExistente.valor)}
+                                            {adExistente.valor < valorCota
+                                              ? ` · Falta ${formatarBRL(valorCota - adExistente.valor)}`
+                                              : ''}
+                                          </span>
+                                        )}
                                       {!adExistente && ppDiretoExistente && (
                                         <span className="ml-2 inline-flex items-center gap-0.5 text-[10px] text-emerald-300 font-semibold">
                                           <Check className="w-3 h-3" /> Pago direto ao fornecedor
                                         </span>
                                       )}
+                                      {!adExistente &&
+                                        ppDiretoExistente &&
+                                        Math.abs(ppDiretoExistente.valor - valorCota) > 0.009 && (
+                                          <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[9px] font-mono font-semibold text-amber-300 tabular-nums">
+                                            Pago: {formatarBRL(ppDiretoExistente.valor)}
+                                            {ppDiretoExistente.valor < valorCota
+                                              ? ` · Falta ${formatarBRL(valorCota - ppDiretoExistente.valor)}`
+                                              : ''}
+                                          </span>
+                                        )}
                                       {adExistente &&
                                         obterAnexosAdiantamento(adExistente).length > 0 && (
                                           <span className="ml-2 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-semibold text-cyan-300">
@@ -597,6 +626,41 @@ export function DespesasView({
                                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                                         {adExistente ? (
                                           <>
+                                            {onSalvarAdiantamento &&
+                                              Math.abs(adExistente.valor - valorCota) > 0.009 && (
+                                                <button
+                                                  type="button"
+                                                  onClick={async () => {
+                                                    await onSalvarAdiantamento({
+                                                      ...adExistente,
+                                                      valor: valorCota,
+                                                    });
+                                                  }}
+                                                  aria-label={`Atualizar valor pago de ${nomePessoa}`}
+                                                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-semibold font-mono tabular-nums"
+                                                >
+                                                  Atualizar p/ {formatarBRL(valorCota)}
+                                                </button>
+                                              )}
+                                            {onSalvarAdiantamento && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setValorParcialModal({
+                                                    tipo: 'adiantamento',
+                                                    despesa: d,
+                                                    nomePessoa,
+                                                    cota: valorCota,
+                                                    valor: adExistente.valor,
+                                                    adiantamento: adExistente,
+                                                  })
+                                                }
+                                                aria-label={`Editar valor pago de ${nomePessoa}`}
+                                                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-medium inline-flex items-center gap-1"
+                                              >
+                                                <Pencil className="w-3 h-3" /> Valor
+                                              </button>
+                                            )}
                                             {onSalvarAdiantamento && (
                                               <button
                                                 type="button"
@@ -647,6 +711,50 @@ export function DespesasView({
                                           </>
                                         ) : ppDiretoExistente ? (
                                           <>
+                                            {onSalvarDespesa &&
+                                              Math.abs(ppDiretoExistente.valor - valorCota) >
+                                                0.009 && (
+                                                <button
+                                                  type="button"
+                                                  onClick={async () => {
+                                                    const atualizados = (
+                                                      d.pagamentos_parciais ?? []
+                                                    ).map((pp) =>
+                                                      pp.id === ppDiretoExistente.id
+                                                        ? { ...pp, valor: valorCota }
+                                                        : pp
+                                                    );
+                                                    await onSalvarDespesa({
+                                                      ...d,
+                                                      pagamentos_parciais: atualizados,
+                                                      updated_at: new Date().toISOString(),
+                                                    });
+                                                  }}
+                                                  aria-label={`Atualizar valor pago de ${nomePessoa}`}
+                                                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-semibold font-mono tabular-nums"
+                                                >
+                                                  Atualizar p/ {formatarBRL(valorCota)}
+                                                </button>
+                                              )}
+                                            {onSalvarDespesa && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setValorParcialModal({
+                                                    tipo: 'direto',
+                                                    despesa: d,
+                                                    nomePessoa,
+                                                    cota: valorCota,
+                                                    valor: ppDiretoExistente.valor,
+                                                    pagamento: ppDiretoExistente,
+                                                  })
+                                                }
+                                                aria-label={`Editar valor pago de ${nomePessoa}`}
+                                                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-medium inline-flex items-center gap-1"
+                                              >
+                                                <Pencil className="w-3 h-3" /> Valor
+                                              </button>
+                                            )}
                                             {onSalvarDespesa && (
                                               <button
                                                 type="button"
@@ -1096,6 +1204,122 @@ export function DespesasView({
               >
                 {salvandoAnexoParcial ? 'Salvando...' : 'Salvar comprovante'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {valorParcialModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !salvandoAnexoParcial && setValorParcialModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-valor-parcial-titulo"
+            className="w-full max-w-sm rounded-2xl bg-[#0c131f] border border-slate-700 p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3
+                id="modal-valor-parcial-titulo"
+                className="text-base font-bold text-white"
+              >
+                Valor pago — {valorParcialModal.nomePessoa}
+              </h3>
+              <p className="text-xs text-slate-400">
+                {valorParcialModal.despesa.estabelecimento} · Cota:{' '}
+                <span className="font-mono text-white">
+                  {formatarBRL(valorParcialModal.cota)}
+                </span>
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-300">
+                Valor efetivamente pago
+              </label>
+              <CurrencyInput
+                value={valorParcialModal.valor}
+                onChange={(v) =>
+                  setValorParcialModal((prev) => (prev ? { ...prev, valor: v } : null))
+                }
+                className="text-sm py-2.5"
+              />
+              {valorParcialModal.valor > 0 &&
+                valorParcialModal.valor < valorParcialModal.cota && (
+                  <p className="text-[11px] font-mono text-amber-300">
+                    Faltará pagar:{' '}
+                    {formatarBRL(valorParcialModal.cota - valorParcialModal.valor)}
+                  </p>
+                )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setValorParcialModal((prev) =>
+                    prev ? { ...prev, valor: prev.cota } : null
+                  )
+                }
+                className="text-[11px] text-cyan-300 hover:underline font-mono"
+              >
+                Usar cota total ({formatarBRL(valorParcialModal.cota)})
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={salvandoAnexoParcial}
+                  onClick={() => setValorParcialModal(null)}
+                  className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={salvandoAnexoParcial || valorParcialModal.valor <= 0}
+                  onClick={async () => {
+                    const modal = valorParcialModal;
+                    setSalvandoAnexoParcial(true);
+                    try {
+                      if (
+                        modal.tipo === 'adiantamento' &&
+                        modal.adiantamento &&
+                        onSalvarAdiantamento
+                      ) {
+                        await onSalvarAdiantamento({
+                          ...modal.adiantamento,
+                          valor: modal.valor,
+                        });
+                      } else if (
+                        modal.tipo === 'direto' &&
+                        modal.pagamento &&
+                        onSalvarDespesa
+                      ) {
+                        const atualizados = (modal.despesa.pagamentos_parciais ?? []).map(
+                          (pp) =>
+                            pp.id === modal.pagamento!.id
+                              ? { ...pp, valor: modal.valor }
+                              : pp
+                        );
+                        await onSalvarDespesa({
+                          ...modal.despesa,
+                          pagamentos_parciais: atualizados,
+                          updated_at: new Date().toISOString(),
+                        });
+                      }
+                      setValorParcialModal(null);
+                    } finally {
+                      setSalvandoAnexoParcial(false);
+                    }
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {salvandoAnexoParcial ? 'Salvando...' : 'Salvar valor'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

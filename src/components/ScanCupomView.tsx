@@ -62,7 +62,7 @@ export function ScanCupomView({
 }: ScanCupomViewProps) {
   const todosIds = participantes.map((p) => p.id);
   const idsSemCotaFixa = participantes
-    .filter((p) => !(p.cota_fixa && p.cota_fixa > 0))
+    .filter((p) => p.cota_fixa === undefined)
     .map((p) => p.id);
   const idsPadraoRateio = idsSemCotaFixa.length > 0 ? idsSemCotaFixa : todosIds;
   const cameraRef = useRef<HTMLInputElement>(null);

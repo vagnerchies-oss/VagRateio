@@ -368,7 +368,7 @@ export function calcularResumoEvento(
   const cotaFixaMap = new Map<string, number>();
   const abatimentoMap = new Map<string, number>();
   const regularesIds = participantesUnicos
-    .filter((p) => !(p.cota_fixa && paraCentavos(p.cota_fixa) > 0))
+    .filter((p) => p.cota_fixa === undefined)
     .map((p) => p.id);
 
   if (regularesIds.length > 0) {

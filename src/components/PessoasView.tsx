@@ -72,6 +72,7 @@ export function PessoasView({
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [editNome, setEditNome] = useState('');
   const [editPix, setEditPix] = useState('');
+  const [editTemCotaFixa, setEditTemCotaFixa] = useState(false);
   const [editCotaFixa, setEditCotaFixa] = useState(0);
   const [erroEdicao, setErroEdicao] = useState('');
 
@@ -230,6 +231,7 @@ export function PessoasView({
     setEditandoId(p.id);
     setEditNome(p.nome);
     setEditPix(p.chave_pix ?? '');
+    setEditTemCotaFixa(p.cota_fixa !== undefined);
     setEditCotaFixa(p.cota_fixa ?? 0);
     setErroEdicao('');
   };
@@ -238,6 +240,7 @@ export function PessoasView({
     setEditandoId(null);
     setEditNome('');
     setEditPix('');
+    setEditTemCotaFixa(false);
     setEditCotaFixa(0);
     setErroEdicao('');
   };
@@ -262,7 +265,7 @@ export function PessoasView({
       ...participante,
       nome: nomeLimpo,
       chave_pix: editPix.trim() || undefined,
-      cota_fixa: editCotaFixa > 0 ? editCotaFixa : undefined,
+      cota_fixa: editTemCotaFixa ? Math.max(0, editCotaFixa) : undefined,
     });
     cancelarEdicao();
   };
@@ -576,30 +579,38 @@ export function PessoasView({
                       </div>
                     </div>
 
-                    <div>
-                      <label className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1">
-                        Cota fixa no rateio geral (opcional — ex.: R$ 500,00)
+                    <div className="space-y-1.5">
+                      <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-slate-300 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={editTemCotaFixa}
+                          onChange={(e) => {
+                            const marcar = e.target.checked;
+                            setEditTemCotaFixa(marcar);
+                            if (!marcar) setEditCotaFixa(0);
+                          }}
+                          className="accent-violet-500 rounded"
+                        />
+                        Fora do rateio geral (cota fixa ou isento R$ 0,00)
                       </label>
-                      <div className="flex items-center gap-2">
-                        <div className="w-44">
-                          <CurrencyInput
-                            value={editCotaFixa}
-                            onChange={setEditCotaFixa}
-                            className="text-xs py-1.5"
-                          />
+                      {editTemCotaFixa && (
+                        <div className="flex items-center gap-2">
+                          <div className="w-44">
+                            <CurrencyInput
+                              value={editCotaFixa}
+                              onChange={setEditCotaFixa}
+                              className="text-xs py-1.5"
+                            />
+                          </div>
+                          {editCotaFixa === 0 && (
+                            <span className="text-[10px] font-semibold text-violet-300">
+                              Isento (R$ 0,00)
+                            </span>
+                          )}
                         </div>
-                        {editCotaFixa > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setEditCotaFixa(0)}
-                            className="text-[10px] text-rose-400 hover:underline"
-                          >
-                            Remover cota fixa
-                          </button>
-                        )}
-                      </div>
-                      <p className="text-[10px] text-slate-500 mt-1">
-                        Fica fora do rateio geral por padrão e o valor fixo é abatido igualmente dos demais. Itens marcados individualmente para esta pessoa somam à parte.
+                      )}
+                      <p className="text-[10px] text-slate-500">
+                        Quando marcado, fica fora do rateio geral por padrão (use <strong>R$ 0,00</strong> para isento ou ex.: <strong>R$ 500,00</strong> para cota fixa). Itens marcados individualmente para esta pessoa somam à parte.
                       </p>
                     </div>
 
@@ -632,9 +643,11 @@ export function PessoasView({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <p className="font-semibold text-sm text-white truncate">{p.nome}</p>
-                      {p.cota_fixa && p.cota_fixa > 0 && (
+                      {p.cota_fixa !== undefined && (
                         <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 font-mono text-[9px] font-semibold text-violet-300 tabular-nums shrink-0">
-                          Cota fixa: {formatarBRL(p.cota_fixa)}
+                          {p.cota_fixa > 0
+                            ? `Cota fixa: ${formatarBRL(p.cota_fixa)}`
+                            : 'Isento (R$ 0,00)'}
                         </span>
                       )}
                     </div>

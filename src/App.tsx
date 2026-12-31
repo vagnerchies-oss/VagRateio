@@ -7,7 +7,8 @@ import type {
   PacoteEventoJson,
   Participante,
 } from './types';
-import { calcularResumoEvento } from './lib/split';
+import { calcularCotasDespesa, calcularResumoEvento } from './lib/split';
+import { deCentavos, formatarBRL, paraCentavos } from './lib/money';
 import { obterDataLocalHoje } from './lib/date';
 import {
   carregarDadosEvento,
@@ -174,7 +175,61 @@ export function App() {
 
   const handleSalvarDespesa = async (d: Despesa) => {
     if (eventoEstaEncerrado(d.evento_id)) return;
-    await salvarDespesa(d);
+
+    let despesaParaSalvar = d;
+    const adsParaAtualizar: Adiantamento[] = [];
+
+    if (d.status === 'pendente') {
+      const cotas = calcularCotasDespesa(d, participantes);
+      const adsDivergentes = adiantamentos.filter((a) => {
+        if (a.despesa_id !== d.id || a.status === 'previsto') return false;
+        const novaCotaCents = cotas.get(a.origem_id);
+        return novaCotaCents !== undefined && paraCentavos(a.valor) !== novaCotaCents;
+      });
+      const parciaisDiretosDivergentes = (d.pagamentos_parciais ?? []).filter((pp) => {
+        if (!pp.quitando_participante_id) return false;
+        const novaCotaCents = cotas.get(pp.quitando_participante_id);
+        return novaCotaCents !== undefined && paraCentavos(pp.valor) !== novaCotaCents;
+      });
+
+      const totalDivergentes = adsDivergentes.length + parciaisDiretosDivergentes.length;
+      if (totalDivergentes > 0) {
+        const exemplo = adsDivergentes[0]
+          ? { antigo: adsDivergentes[0].valor, novo: deCentavos(cotas.get(adsDivergentes[0].origem_id) ?? 0) }
+          : {
+              antigo: parciaisDiretosDivergentes[0].valor,
+              novo: deCentavos(cotas.get(parciaisDiretosDivergentes[0].quitando_participante_id!) ?? 0),
+            };
+        const confirmar = window.confirm(
+          `A cota mudou para ${totalDivergentes} pagamento(s) já registrado(s) em "${d.estabelecimento}" (ex.: ${formatarBRL(exemplo.antigo)} → ${formatarBRL(exemplo.novo)}).\n\nDeseja atualizar automaticamente o valor desses registros para a nova cota?`
+        );
+        if (confirmar) {
+          for (const ad of adsDivergentes) {
+            const novaCotaCents = cotas.get(ad.origem_id);
+            if (novaCotaCents !== undefined) {
+              adsParaAtualizar.push({ ...ad, valor: deCentavos(novaCotaCents) });
+            }
+          }
+          if (parciaisDiretosDivergentes.length > 0 && d.pagamentos_parciais) {
+            despesaParaSalvar = {
+              ...d,
+              pagamentos_parciais: d.pagamentos_parciais.map((pp) => {
+                if (!pp.quitando_participante_id) return pp;
+                const novaCotaCents = cotas.get(pp.quitando_participante_id);
+                return novaCotaCents !== undefined
+                  ? { ...pp, valor: deCentavos(novaCotaCents) }
+                  : pp;
+              }),
+            };
+          }
+        }
+      }
+    }
+
+    await salvarDespesa(despesaParaSalvar);
+    if (adsParaAtualizar.length > 0) {
+      await salvarAdiantamentos(adsParaAtualizar);
+    }
     await recarregarEvento(d.evento_id);
   };
 
