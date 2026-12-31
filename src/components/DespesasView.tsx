@@ -31,7 +31,7 @@ import {
   obterAnexosAdiantamento,
   obterAnexosDespesa,
 } from '../lib/image';
-import { deCentavos, formatarBRL } from '../lib/money';
+import { deCentavos, formatarBRL, paraCentavos } from '../lib/money';
 import { calcularCotasDespesa } from '../lib/split';
 import { gerarId } from '../lib/storage';
 import { AnexosEditor } from './AnexosEditor';
@@ -265,15 +265,20 @@ export function DespesasView({
                 const parciaisDiretosFornecedor = ehPendente
                   ? (d.pagamentos_parciais ?? []).filter((pp) => Boolean(pp.quitando_participante_id))
                   : [];
-                const pessoaJaPagou = (pid: string) =>
-                  pagamentosVinculados.some((a) => a.origem_id === pid) ||
-                  parciaisDiretosFornecedor.some((pp) => pp.quitando_participante_id === pid);
+                const valorPagoPorPessoaCents = (pid: string) =>
+                  pagamentosVinculados
+                    .filter((a) => a.origem_id === pid && a.status !== 'previsto')
+                    .reduce((acc, a) => acc + paraCentavos(a.valor), 0) +
+                  parciaisDiretosFornecedor
+                    .filter((pp) => pp.quitando_participante_id === pid)
+                    .reduce((acc, pp) => acc + paraCentavos(pp.valor), 0);
                 const totalParticipantesCota = cotasDespesa.size;
-                const qtdPagosParcial = Array.from(cotasDespesa.keys()).filter((pid) =>
-                  pessoaJaPagou(pid)
+                // Só conta em "X/Y pagaram" quem quitou o valor integral da própria cota
+                const qtdPagosParcial = Array.from(cotasDespesa.entries()).filter(
+                  ([pid, cents]) => valorPagoPorPessoaCents(pid) >= cents
                 ).length;
                 const valorRecebidoCents = Array.from(cotasDespesa.entries()).reduce(
-                  (acc, [pid, cents]) => (pessoaJaPagou(pid) ? acc + cents : acc),
+                  (acc, [pid, cents]) => acc + Math.min(cents, valorPagoPorPessoaCents(pid)),
                   0
                 );
                 const totalDespesaCents = Array.from(cotasDespesa.values()).reduce(

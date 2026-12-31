@@ -417,6 +417,9 @@ export function montarDetalheDespesasPendentes(
       const adsVinculados = adiantamentos.filter(
         (a) => a.despesa_id === despesa.id && a.status !== 'previsto'
       );
+      const diretosFornecedor = (despesa.pagamentos_parciais ?? []).filter((pp) =>
+        Boolean(pp.quitando_participante_id)
+      );
 
       let totalCents = 0;
       let recebidoCents = 0;
@@ -425,16 +428,23 @@ export function montarDetalheDespesasPendentes(
       const pessoas: DetalhePessoaDespesaPendente[] = Array.from(cotas.entries())
         .map(([pid, cotaCents]) => {
           const adsPessoa = adsVinculados.filter((a) => a.origem_id === pid);
-          const pagoCents = adsPessoa.reduce(
-            (acc, a) => acc + Math.max(0, paraCentavos(a.valor)),
-            0
+          const diretosPessoa = diretosFornecedor.filter(
+            (pp) => pp.quitando_participante_id === pid
           );
+          const pagoCents =
+            adsPessoa.reduce((acc, a) => acc + Math.max(0, paraCentavos(a.valor)), 0) +
+            diretosPessoa.reduce((acc, pp) => acc + Math.max(0, paraCentavos(pp.valor)), 0);
           const faltaCents = Math.max(0, cotaCents - pagoCents);
           const quitado = faltaCents === 0;
           if (quitado) qtdPagos += 1;
           totalCents += cotaCents;
           recebidoCents += Math.min(Math.max(0, cotaCents), pagoCents);
           const ultimoAd = adsPessoa[adsPessoa.length - 1];
+          const destinoNome = ultimoAd
+            ? mapaNome.get(ultimoAd.destino_id) ?? '?'
+            : diretosPessoa.length > 0
+            ? 'Fornecedor'
+            : undefined;
           return {
             participante_id: pid,
             nome: mapaNome.get(pid) ?? '?',
@@ -445,7 +455,7 @@ export function montarDetalheDespesasPendentes(
             falta_centavos: faltaCents,
             falta: deCentavos(faltaCents),
             quitado,
-            destino_nome: ultimoAd ? mapaNome.get(ultimoAd.destino_id) ?? '?' : undefined,
+            destino_nome: destinoNome,
           };
         })
         .sort((a, b) => Number(a.quitado) - Number(b.quitado) || a.nome.localeCompare(b.nome));

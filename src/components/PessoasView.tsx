@@ -3,6 +3,8 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   FileText,
   Image as ImageIcon,
@@ -62,6 +64,8 @@ export function PessoasView({
   const [chavePix, setChavePix] = useState('');
   const [erroPessoa, setErroPessoa] = useState('');
   const [buscaPessoa, setBuscaPessoa] = useState('');
+  const [listaParticipantesAberta, setListaParticipantesAberta] = useState(false);
+  const [listaAdiantamentosAberta, setListaAdiantamentosAberta] = useState(false);
 
   // Cadastro em lote
   const [mostrandoLote, setMostrandoLote] = useState(false);
@@ -383,9 +387,29 @@ export function PessoasView({
       {/* Participantes */}
       <section className="rounded-2xl bg-[#0c131f] border border-slate-800/80 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-white">
-            Participantes ({participantes.length})
-          </h2>
+          <div
+            onClick={() => participantes.length > 0 && setListaParticipantesAberta((v) => !v)}
+            role="button"
+            tabIndex={0}
+            aria-expanded={listaParticipantesAberta}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && participantes.length > 0) {
+                e.preventDefault();
+                setListaParticipantesAberta((v) => !v);
+              }
+            }}
+            className="flex-1 min-w-0 cursor-pointer select-none"
+          >
+            <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
+              Participantes ({participantes.length})
+              {participantes.length > 0 &&
+                (listaParticipantesAberta ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400" />
+                ))}
+            </h2>
+          </div>
           {!encerrado && (
             <button
               type="button"
@@ -393,7 +417,7 @@ export function PessoasView({
                 setMostrandoLote((v) => !v);
                 setResultadoLote('');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[11px] font-semibold flex items-center gap-1"
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-cyan-300 text-[11px] font-semibold flex items-center gap-1 shrink-0"
             >
               <Users className="w-3.5 h-3.5" />
               {mostrandoLote ? 'Fechar lote' : 'Adicionar em lote'}
@@ -509,6 +533,10 @@ export function PessoasView({
         {participantes.length === 0 ? (
           <p className="text-xs text-slate-500 py-4 text-center">
             Nenhum participante cadastrado neste evento.
+          </p>
+        ) : !listaParticipantesAberta ? (
+          <p className="text-[11px] text-slate-500 py-0.5">
+            Toque no cabeçalho acima para ver os participantes.
           </p>
         ) : (
           <div className="space-y-2">
@@ -703,7 +731,19 @@ export function PessoasView({
       {/* Adiantamentos / Transferências */}
       <section className="rounded-2xl bg-[#0c131f] border border-slate-800/80 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div>
+          <div
+            onClick={() => adiantamentos.length > 0 && setListaAdiantamentosAberta((v) => !v)}
+            role="button"
+            tabIndex={0}
+            aria-expanded={listaAdiantamentosAberta}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && adiantamentos.length > 0) {
+                e.preventDefault();
+                setListaAdiantamentosAberta((v) => !v);
+              }
+            }}
+            className="flex-1 min-w-0 cursor-pointer select-none"
+          >
             <h2 className="text-sm font-bold text-white flex flex-wrap items-center gap-1.5">
               <Wallet className="w-4 h-4 text-teal-400" />
               Adiantamentos ({adiantamentos.length})
@@ -715,6 +755,12 @@ export function PessoasView({
                   Previsto: {formatarBRL(totalAdiantamentosPrevistos)}
                 </span>
               )}
+              {adiantamentos.length > 0 &&
+                (listaAdiantamentosAberta ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400" />
+                ))}
             </h2>
             <p className="text-[11px] text-slate-400">
               Dinheiro entregue antecipadamente (não soma no custo total).
@@ -905,6 +951,10 @@ export function PessoasView({
         {adiantamentos.length === 0 ? (
           <p className="text-xs text-slate-500 py-4 text-center">
             Nenhum adiantamento registrado.
+          </p>
+        ) : !listaAdiantamentosAberta ? (
+          <p className="text-[11px] text-slate-500 py-0.5">
+            Toque no cabeçalho acima para ver os adiantamentos.
           </p>
         ) : (
           <div className="space-y-2">

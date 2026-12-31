@@ -40,6 +40,7 @@ function renderView(overrides: Partial<React.ComponentProps<typeof PessoasView>>
 describe('PessoasView - edição inline de participantes', () => {
   it('permite editar nome e inserir chave Pix', async () => {
     const { props } = renderView();
+    fireEvent.click(screen.getByRole('button', { name: /Participantes \(2\)/i }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar Bruno' }));
 
@@ -61,6 +62,7 @@ describe('PessoasView - edição inline de participantes', () => {
 
   it('permite remover a chave Pix pelo botão rápido de limpar', async () => {
     const { props } = renderView();
+    fireEvent.click(screen.getByRole('button', { name: /Participantes \(2\)/i }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar Ana' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remover chave Pix' }));
@@ -77,6 +79,7 @@ describe('PessoasView - edição inline de participantes', () => {
 
   it('valida nome vazio e nome duplicado ao editar', async () => {
     const { props } = renderView();
+    fireEvent.click(screen.getByRole('button', { name: /Participantes \(2\)/i }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar Bruno' }));
     const nomeInput = screen.getByLabelText('Nome');
@@ -94,6 +97,7 @@ describe('PessoasView - edição inline de participantes', () => {
 
   it('cancela a edição ao pressionar Escape', () => {
     const { props } = renderView();
+    fireEvent.click(screen.getByRole('button', { name: /Participantes \(2\)/i }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar Ana' }));
     const nomeInput = screen.getByLabelText('Nome');
@@ -182,6 +186,7 @@ describe('PessoasView - adiantamento do próprio destinatário', () => {
       created_at: '2026-12-29T00:00:00Z',
     };
     const { props } = renderView({ adiantamentos: [adiantamento] });
+    fireEvent.click(screen.getByRole('button', { name: /Adiantamentos \(1\)/i }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Editar adiantamento de Bruno' }));
     const obsInput = screen.getByLabelText('Motivo / Observação (opcional)');
