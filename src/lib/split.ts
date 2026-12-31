@@ -238,12 +238,83 @@ export function calcularResumoEvento(
 
     if (ehPendente) {
       acumularCotasItens(despesa.itens, mapaValidosIds, todosIdsUnicos, cotaPendDespesa);
-      totalPendenteCentavos += despesaCentavos;
-      // Abate do "previsto" individual o que a pessoa já pagou vinculado a esta despesa
-      for (const [pid, parteCents] of cotaPendDespesa.entries()) {
-        const pagoParcial = pagoParcialPorDespesaPessoa.get(`${despesa.id}::${pid}`) ?? 0;
-        const restante = Math.max(0, parteCents - pagoParcial);
-        cotaPendenteMap.set(pid, (cotaPendenteMap.get(pid) ?? 0) + restante);
+
+      const parciais = despesa.pagamentos_parciais ?? [];
+      // 1) Separa pagamentos individuais feitos diretamente ao fornecedor (quitando_participante_id)
+      //    dos pagamentos parciais gerais do caixa (ex.: R$ 400 pagos por Marcio Lanes).
+      let somaDiretosCents = 0;
+      let somaGeraisCents = 0;
+      const cotaRestanteDespesa = new Map<string, number>(cotaPendDespesa);
+
+      for (const pp of parciais) {
+        const ppCents = paraCentavos(pp.valor);
+        if (ppCents <= 0) continue;
+
+        if (pp.quitando_participante_id && cotaRestanteDespesa.has(pp.quitando_participante_id)) {
+          const alvo = pp.quitando_participante_id;
+          const faltaAlvo = cotaRestanteDespesa.get(alvo) ?? 0;
+          const aplicado = Math.min(ppCents, faltaAlvo);
+          if (aplicado > 0) {
+            somaDiretosCents += aplicado;
+            cotaMap.set(alvo, (cotaMap.get(alvo) ?? 0) + aplicado);
+            cotaRestanteDespesa.set(alvo, faltaAlvo - aplicado);
+            if (mapaParticipantes.has(pp.pagador_id)) {
+              pagosMap.set(pp.pagador_id, (pagosMap.get(pp.pagador_id) ?? 0) + aplicado);
+            }
+          }
+          continue;
+        }
+
+        somaGeraisCents += ppCents;
+        if (mapaParticipantes.has(pp.pagador_id)) {
+          pagosMap.set(pp.pagador_id, (pagosMap.get(pp.pagador_id) ?? 0) + ppCents);
+        }
+      }
+
+      const restanteAposDiretosCents = Math.max(0, despesaCentavos - somaDiretosCents);
+      const geralEfetivoCents = Math.min(somaGeraisCents, restanteAposDiretosCents);
+      const efetivoPagoCents = somaDiretosCents + geralEfetivoCents;
+      const restanteDespesaCents = Math.max(0, despesaCentavos - efetivoPagoCents);
+
+      if (efetivoPagoCents > 0 && despesaCentavos > 0) {
+        totalCentavos += efetivoPagoCents;
+        totalPendenteCentavos += restanteDespesaCents;
+
+        // 2) Distribui os pagamentos parciais gerais proporcionalmente às cotas ainda não quitadas
+        const pesosCota: Record<string, number> = {};
+        const idsCota: string[] = [];
+        for (const [pid, faltaCents] of cotaRestanteDespesa.entries()) {
+          if (faltaCents > 0) {
+            pesosCota[pid] = faltaCents;
+            idsCota.push(pid);
+          }
+        }
+        const divisaoGeral =
+          geralEfetivoCents > 0 && idsCota.length > 0
+            ? dividirCentavosPorPeso(geralEfetivoCents, idsCota, pesosCota)
+            : new Map<string, number>();
+
+        for (const [pid, parteCents] of cotaPendDespesa.entries()) {
+          const faltaAposDireto = cotaRestanteDespesa.get(pid) ?? 0;
+          const parteGeral = divisaoGeral.get(pid) ?? 0;
+          if (parteGeral > 0) {
+            cotaMap.set(pid, (cotaMap.get(pid) ?? 0) + parteGeral);
+          }
+
+          const parteRestante = Math.max(0, faltaAposDireto - parteGeral);
+          const pagoParcial = pagoParcialPorDespesaPessoa.get(`${despesa.id}::${pid}`) ?? 0;
+          const sobraNaoCoberta = Math.max(0, parteCents - pagoParcial);
+          const pendenteLiquido = Math.min(parteRestante, sobraNaoCoberta);
+          cotaPendenteMap.set(pid, (cotaPendenteMap.get(pid) ?? 0) + pendenteLiquido);
+        }
+      } else {
+        totalPendenteCentavos += despesaCentavos;
+        // Abate do "previsto" individual o que a pessoa já pagou vinculado a esta despesa
+        for (const [pid, parteCents] of cotaPendDespesa.entries()) {
+          const pagoParcial = pagoParcialPorDespesaPessoa.get(`${despesa.id}::${pid}`) ?? 0;
+          const restante = Math.max(0, parteCents - pagoParcial);
+          cotaPendenteMap.set(pid, (cotaPendenteMap.get(pid) ?? 0) + restante);
+        }
       }
       continue;
     }

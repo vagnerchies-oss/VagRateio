@@ -7,6 +7,7 @@ import {
   type Despesa,
   type FormaPagamento,
   type ItemDespesa,
+  type PagamentoParcialDespesa,
   type Participante,
   type StatusDespesa,
 } from '../types';
@@ -81,8 +82,47 @@ export function ModalDespesa({
   const [anexos, setAnexos] = useState<AnexoArquivo[]>(() =>
     despesaInicial ? obterAnexosDespesa(despesaInicial) : []
   );
+  const [pagamentosParciais, setPagamentosParciais] = useState<PagamentoParcialDespesa[]>(() =>
+    despesaInicial?.pagamentos_parciais
+      ? despesaInicial.pagamentos_parciais.map((pp) => ({
+          ...pp,
+          anexos: pp.anexos ? [...pp.anexos] : undefined,
+        }))
+      : []
+  );
 
   const totalCalculado = somarValores(itens.map((i) => i.valor_total));
+  const totalPagamentosParciais = somarValores(pagamentosParciais.map((pp) => pp.valor));
+  const saldoRestanteFornecedor = Math.max(0, arredondarMoeda(totalCalculado - totalPagamentosParciais));
+
+  const adicionarPagamentoParcial = () => {
+    setPagamentosParciais((prev) => [
+      ...prev,
+      {
+        id: gerarId(),
+        pagador_id: pagadorId || participantes[0]?.id || '',
+        valor: 0,
+        data: obterDataLocalHoje(),
+        forma_pagamento: 'PIX',
+        observacoes: '',
+        anexos: [],
+        created_at: new Date().toISOString(),
+      },
+    ]);
+  };
+
+  const atualizarPagamentoParcial = (
+    id: string,
+    patch: Partial<PagamentoParcialDespesa>
+  ) => {
+    setPagamentosParciais((prev) =>
+      prev.map((pp) => (pp.id === id ? { ...pp, ...patch } : pp))
+    );
+  };
+
+  const removerPagamentoParcial = (id: string) => {
+    setPagamentosParciais((prev) => prev.filter((pp) => pp.id !== id));
+  };
 
   const atualizarItem = (id: string, patch: Partial<ItemDespesa>) => {
     setItens((prev) =>
@@ -173,6 +213,22 @@ export function ModalDespesa({
       itensValidos[0].descricao.trim() ||
       'Despesa do evento';
 
+    const valorTotalFinal = arredondarMoeda(somarValores(itensValidos.map((i) => i.valor_total)));
+    const parciaisValidos = pagamentosParciais
+      .filter((pp) => pp.valor > 0 && pp.pagador_id)
+      .map((pp) => ({
+        ...pp,
+        observacoes: pp.observacoes?.trim() || undefined,
+        anexos: pp.anexos && pp.anexos.length > 0 ? pp.anexos : undefined,
+      }));
+    const somaParciais = arredondarMoeda(somarValores(parciaisValidos.map((pp) => pp.valor)));
+    if (status === 'pendente' && somaParciais > valorTotalFinal) {
+      setErro(
+        `A soma dos pagamentos parciais (${formatarBRL(somaParciais)}) não pode ultrapassar o total da despesa (${formatarBRL(valorTotalFinal)}).`
+      );
+      return;
+    }
+
     const despesa: Despesa = {
       id: despesaInicial?.id ?? gerarId(),
       evento_id: eventoId,
@@ -181,12 +237,13 @@ export function ModalDespesa({
       estabelecimento: tituloFinal,
       data_despesa: dataDespesa,
       forma_pagamento: formaPagamento,
-      valor_total: arredondarMoeda(somarValores(itensValidos.map((i) => i.valor_total))),
+      valor_total: valorTotalFinal,
       origem: despesaInicial?.origem ?? 'manual',
       observacoes: observacoes.trim() || undefined,
       anexos: anexos.length > 0 ? anexos : undefined,
       foto_comprovante: undefined,
       comprovante_nome: undefined,
+      pagamentos_parciais: parciaisValidos.length > 0 ? parciaisValidos : undefined,
       itens: itensValidos.map((i) => ({
         ...i,
         descricao: i.descricao.trim() || tituloFinal,
@@ -647,6 +704,154 @@ export function ModalDespesa({
               </div>
             ))}
           </div>
+
+          {status === 'pendente' && (
+            <div className="rounded-xl bg-emerald-950/20 border border-emerald-500/30 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-emerald-200">
+                    Pagamentos parciais ao fornecedor (opcional)
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Registre valores já pagos (ex.: R$ 400,00 pelo caixa). Eles já entram na cota e abatem o saldo de quem pagou.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={adicionarPagamentoParcial}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Adicionar pagamento parcial
+                </button>
+              </div>
+
+              {pagamentosParciais.length > 0 && (
+                <>
+                  <div className="text-[11px] font-mono flex flex-wrap gap-3 text-slate-300 bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-1.5">
+                    <span>
+                      Pago: <strong className="text-emerald-300">{formatarBRL(totalPagamentosParciais)}</strong>
+                    </span>
+                    <span>
+                      Falta ao fornecedor:{' '}
+                      <strong className="text-amber-300">{formatarBRL(saldoRestanteFornecedor)}</strong>
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {pagamentosParciais.map((pp, idx) => (
+                      <div
+                        key={pp.id}
+                        className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-emerald-300">
+                            Pagamento parcial #{idx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removerPagamentoParcial(pp.id)}
+                            aria-label={`Remover pagamento parcial ${idx + 1}`}
+                            className="p-1 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-950/30"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[10px] text-slate-400 mb-0.5">
+                              Quem pagou?
+                            </label>
+                            <select
+                              value={pp.pagador_id}
+                              onChange={(e) =>
+                                atualizarPagamentoParcial(pp.id, { pagador_id: e.target.value })
+                              }
+                              aria-label={`Quem pagou o pagamento parcial ${idx + 1}`}
+                              className="w-full rounded-lg bg-slate-900 border border-slate-700/80 px-2.5 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                            >
+                              {participantes.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.nome}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] text-slate-400 mb-0.5">
+                              Valor pago
+                            </label>
+                            <CurrencyInput
+                              value={pp.valor}
+                              onChange={(v) => atualizarPagamentoParcial(pp.id, { valor: v })}
+                              className="text-xs py-2"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] text-slate-400 mb-0.5">
+                              Data
+                            </label>
+                            <input
+                              type="date"
+                              value={pp.data}
+                              onChange={(e) =>
+                                atualizarPagamentoParcial(pp.id, { data: e.target.value })
+                              }
+                              className="w-full rounded-lg bg-slate-900 border border-slate-700/80 px-2.5 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] text-slate-400 mb-0.5">
+                              Forma
+                            </label>
+                            <select
+                              value={pp.forma_pagamento}
+                              onChange={(e) =>
+                                atualizarPagamentoParcial(pp.id, {
+                                  forma_pagamento: e.target.value as FormaPagamento,
+                                })
+                              }
+                              className="w-full rounded-lg bg-slate-900 border border-slate-700/80 px-2.5 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                            >
+                              {FORMAS_PAGAMENTO.map((fp) => (
+                                <option key={fp} value={fp}>
+                                  {fp}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={pp.observacoes ?? ''}
+                          onChange={(e) =>
+                            atualizarPagamentoParcial(pp.id, { observacoes: e.target.value })
+                          }
+                          placeholder="Observação (opcional, ex.: PIX para fornecedor)"
+                          className="w-full rounded-lg bg-slate-900 border border-slate-700/80 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+                        />
+
+                        <AnexosEditor
+                          anexos={pp.anexos ?? []}
+                          onChange={(novos) =>
+                            atualizarPagamentoParcial(pp.id, { anexos: novos })
+                          }
+                          tituloObjeto={`${estabelecimento.trim() || 'Despesa'} — Pagamento parcial #${idx + 1}`}
+                          tipoPadrao="comprovante_pix"
+                          label="Comprovante PIX deste pagamento parcial (imagem ou PDF)"
+                          corDestaque="teal"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1">

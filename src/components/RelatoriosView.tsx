@@ -72,6 +72,7 @@ export function RelatoriosView({
     nomeArquivo?: string;
   } | null>(null);
   const [incluirAnexosGeral, setIncluirAnexosGeral] = useState(true);
+  const [incluirAnexosResponsavel, setIncluirAnexosResponsavel] = useState(false);
   const [gerandoPdf, setGerandoPdf] = useState(false);
 
   const dataEmissao = formatarDataBR(obterDataLocalHoje());
@@ -124,28 +125,57 @@ export function RelatoriosView({
     () =>
       despesas.flatMap((d) => {
         const lista = obterAnexosDespesa(d);
-        return lista.map((anexo, idx) => ({
+        const principais = lista.map((anexo, idx) => ({
           despesa: d,
           anexo,
           indice: idx + 1,
           totalNoObjeto: lista.length,
+          origemLabel: undefined as string | undefined,
         }));
+        // Inclui comprovantes de pagamentos parciais e diretos feitos ao fornecedor
+        const parciais = (d.pagamentos_parciais ?? []).flatMap((pp) => {
+          const ppLista = pp.anexos ?? [];
+          const ppPagador = mapaNome.get(pp.pagador_id) ?? '?';
+          const tag = pp.quitando_participante_id
+            ? `Direto ao fornecedor (${ppPagador} · ${formatarBRL(pp.valor)})`
+            : `Pgto. parcial ao fornecedor (${ppPagador} · ${formatarBRL(pp.valor)})`;
+          return ppLista.map((anexo, idx) => ({
+            despesa: d,
+            anexo,
+            indice: idx + 1,
+            totalNoObjeto: ppLista.length,
+            origemLabel: tag,
+          }));
+        });
+        return [...principais, ...parciais];
       }),
-    [despesas]
+    [despesas, mapaNome]
   );
 
+  const anexosResponsavelCount = useMemo(
+    () =>
+      adiantamentos
+        .filter((a) => Boolean(a.despesa_id))
+        .reduce((acc, a) => acc + obterAnexosAdiantamento(a).length, 0),
+    [adiantamentos]
+  );
+
+  // Comprovantes de pagamentos individuais feitos ao responsável (despesa_id preenchido)
+  // entram somente quando o checkbox `incluirAnexosResponsavel` estiver marcado.
   const anexosAdiantamentos = useMemo(
     () =>
-      adiantamentos.flatMap((a) => {
-        const lista = obterAnexosAdiantamento(a);
-        return lista.map((anexo, idx) => ({
-          adiantamento: a,
-          anexo,
-          indice: idx + 1,
-          totalNoObjeto: lista.length,
-        }));
-      }),
-    [adiantamentos]
+      adiantamentos
+        .filter((a) => incluirAnexosResponsavel || !a.despesa_id)
+        .flatMap((a) => {
+          const lista = obterAnexosAdiantamento(a);
+          return lista.map((anexo, idx) => ({
+            adiantamento: a,
+            anexo,
+            indice: idx + 1,
+            totalNoObjeto: lista.length,
+          }));
+        }),
+    [adiantamentos, incluirAnexosResponsavel]
   );
 
   const totalComprovantes = anexosDespesas.length + anexosAdiantamentos.length;
@@ -198,6 +228,7 @@ export function RelatoriosView({
         filtroStatusCat,
         filtroPessoaId,
         incluirAnexos: subAtiva === 'geral' && incluirAnexosGeral,
+        incluirAnexosResponsavel,
       });
     } catch (err) {
       window.alert(
@@ -235,7 +266,7 @@ export function RelatoriosView({
               Anexos de Despesas ({anexosDespesas.length})
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {anexosDespesas.map(({ despesa: d, anexo, indice, totalNoObjeto }) => {
+              {anexosDespesas.map(({ despesa: d, anexo, indice, totalNoObjeto, origemLabel }) => {
                 const pagador = d.pagador_id
                   ? mapaNome.get(d.pagador_id) ?? 'Desconhecido'
                   : 'A definir';
@@ -251,7 +282,7 @@ export function RelatoriosView({
                     <div className="px-4 py-3 border-b border-slate-800 bg-slate-900/60 flex items-start justify-between gap-2 print:bg-white print:border-slate-300">
                       <div className="min-w-0">
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-cyan-400 print:text-black">
-                          Despesa · {rotuloAnexo}
+                          {origemLabel ? origemLabel : `Despesa · ${rotuloAnexo}`}
                         </p>
                         <h4 className="text-xs font-bold text-white truncate print:text-black">
                           {d.estabelecimento}
@@ -406,7 +437,7 @@ export function RelatoriosView({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-            {subAtiva === 'geral' && totalComprovantes > 0 && (
+            {subAtiva === 'geral' && (totalComprovantes > 0 || anexosResponsavelCount > 0) && (
               <label className="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -417,6 +448,18 @@ export function RelatoriosView({
                 Incluir anexos ({totalComprovantes})
               </label>
             )}
+            {((subAtiva === 'geral' && incluirAnexosGeral) || subAtiva === 'comprovantes') &&
+              anexosResponsavelCount > 0 && (
+                <label className="px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={incluirAnexosResponsavel}
+                    onChange={(e) => setIncluirAnexosResponsavel(e.target.checked)}
+                    className="accent-teal-500 rounded"
+                  />
+                  Incluir pgto. ao responsável ({anexosResponsavelCount})
+                </label>
+              )}
             <button
               type="button"
               disabled={gerandoPdf}

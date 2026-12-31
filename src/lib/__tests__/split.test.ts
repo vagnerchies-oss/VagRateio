@@ -767,4 +767,160 @@ describe('dividirCentavosPorPeso', () => {
     expect(Math.max(...cotasDespesa) - Math.min(...cotasDespesa)).toBeLessThanOrEqual(1);
     expect(cotasDespesa.reduce((a, b) => a + b, 0)).toBe(45135);
   });
+
+  it('Pagamento parcial ao fornecedor (Camisetas R$ 690, sinal R$ 400 pelo caixa) abate cota e pagador mantendo invariante exato', () => {
+    const participantes = ['marcio', 'vagner', 'alemao', 'ricardo', 'alexandre', 'tiago'].map(
+      (id) => p(id, id)
+    );
+    const despesas: Despesa[] = [
+      {
+        id: 'd-cam',
+        evento_id: 'ev1',
+        pagador_id: 'marcio',
+        status: 'pendente',
+        estabelecimento: 'Camisetas',
+        data_despesa: '2027-01-06',
+        forma_pagamento: 'PIX',
+        valor_total: 690,
+        origem: 'manual',
+        created_at: '2026-12-29T00:00:00Z',
+        updated_at: '2026-12-31T00:00:00Z',
+        pagamentos_parciais: [
+          {
+            id: 'pp-1',
+            pagador_id: 'marcio',
+            valor: 400,
+            data: '2026-12-31',
+            forma_pagamento: 'PIX',
+            observacoes: 'Pagamento parcial ao fornecedor',
+            created_at: '2026-12-31T00:00:00Z',
+          },
+        ],
+        itens: [
+          {
+            id: 'i-cam',
+            descricao: 'Camisetas',
+            categoria: 'Outros',
+            quantidade: 6,
+            unidade: 'UN',
+            valor_unitario: 115,
+            valor_total: 690,
+            participantes_ids: participantes.map((x) => x.id),
+          },
+        ],
+      },
+    ];
+    // Alemão e Alexandre já pagaram R$ 115 cada para o Marcio
+    const adiantamentos: Adiantamento[] = [
+      {
+        id: 'ad-1',
+        evento_id: 'ev1',
+        origem_id: 'alemao',
+        destino_id: 'marcio',
+        valor: 115,
+        data: '2026-12-31',
+        forma_pagamento: 'PIX',
+        despesa_id: 'd-cam',
+        created_at: '2026-12-31T00:00:00Z',
+      },
+      {
+        id: 'ad-2',
+        evento_id: 'ev1',
+        origem_id: 'alexandre',
+        destino_id: 'marcio',
+        valor: 115,
+        data: '2026-12-31',
+        forma_pagamento: 'PIX',
+        despesa_id: 'd-cam',
+        created_at: '2026-12-31T00:00:00Z',
+      },
+    ];
+
+    const resumo = calcularResumoEvento(participantes, despesas, adiantamentos);
+    expect(resumo.invariante_ok).toBe(true);
+    expect(resumo.total).toBe(400);
+    expect(resumo.total_pendente).toBe(290);
+    expect(resumo.total_previsto).toBe(690);
+
+    const marcio = resumo.por_participante.find((r) => r.participante.id === 'marcio')!;
+    const vagner = resumo.por_participante.find((r) => r.participante.id === 'vagner')!;
+    const alemao = resumo.por_participante.find((r) => r.participante.id === 'alemao')!;
+
+    expect(marcio.despesas_pagas).toBe(400);
+    expect(vagner.cota_centavos + vagner.cota_pendente_centavos).toBe(11500);
+    expect(alemao.cota_pendente).toBe(0); // já coberto pelo PIX de R$ 115
+  });
+
+  it('Pagamento individual direto ao fornecedor quita a cota da pessoa sem creditar o responsável', () => {
+    const participantes = ['marcio', 'vagner', 'alemao', 'ricardo', 'alexandre', 'tiago'].map(
+      (id) => p(id, id)
+    );
+    const despesas: Despesa[] = [
+      {
+        id: 'd-cam',
+        evento_id: 'ev1',
+        pagador_id: 'marcio',
+        status: 'pendente',
+        estabelecimento: 'Camisetas',
+        data_despesa: '2027-01-06',
+        forma_pagamento: 'PIX',
+        valor_total: 690,
+        origem: 'manual',
+        created_at: '2026-12-29T00:00:00Z',
+        updated_at: '2026-12-31T00:00:00Z',
+        pagamentos_parciais: [
+          {
+            id: 'pp-marcio',
+            pagador_id: 'marcio',
+            valor: 400,
+            data: '2026-12-31',
+            forma_pagamento: 'PIX',
+            created_at: '2026-12-31T00:00:00Z',
+          },
+          {
+            id: 'pp-vagner',
+            pagador_id: 'vagner',
+            quitando_participante_id: 'vagner',
+            valor: 115,
+            data: '2026-12-31',
+            forma_pagamento: 'PIX',
+            created_at: '2026-12-31T00:01:00Z',
+          },
+        ],
+        itens: [
+          {
+            id: 'i-cam',
+            descricao: 'Camisetas',
+            categoria: 'Outros',
+            quantidade: 6,
+            unidade: 'UN',
+            valor_unitario: 115,
+            valor_total: 690,
+            participantes_ids: participantes.map((x) => x.id),
+          },
+        ],
+      },
+    ];
+
+    const resumo = calcularResumoEvento(participantes, despesas, []);
+    expect(resumo.invariante_ok).toBe(true);
+    expect(resumo.total).toBe(515); // 400 + 115
+    expect(resumo.total_pendente).toBe(175); // 5 x 35
+    expect(resumo.total_previsto).toBe(690);
+
+    const marcio = resumo.por_participante.find((r) => r.participante.id === 'marcio')!;
+    const vagner = resumo.por_participante.find((r) => r.participante.id === 'vagner')!;
+    const ricardo = resumo.por_participante.find((r) => r.participante.id === 'ricardo')!;
+
+    // Vagner pagou sua própria camiseta direto ao fornecedor: saldo zero, não gera crédito para o Marcio
+    expect(vagner.despesas_pagas).toBe(115);
+    expect(vagner.cota).toBe(115);
+    expect(vagner.cota_pendente).toBe(0);
+    expect(vagner.saldo).toBe(0);
+    expect(marcio.adiantamentos_recebidos).toBe(0);
+    expect(marcio.despesas_pagas).toBe(400);
+    // Os outros 5 dividem os 400 pagos pelo Marcio (80 cada) e ainda falta 35 cada
+    expect(ricardo.cota).toBe(80);
+    expect(ricardo.cota_pendente).toBe(35);
+  });
 });

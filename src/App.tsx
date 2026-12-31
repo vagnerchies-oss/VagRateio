@@ -353,6 +353,8 @@ export function App() {
             }}
             onMarcarDespesaPaga={handleMarcarDespesaPaga}
             onTogglePagamentoParcial={handleTogglePagamentoParcial}
+            onSalvarAdiantamento={(ad) => handleSalvarAdiantamentos([ad])}
+            onSalvarDespesa={handleSalvarDespesa}
             onExcluirDespesa={handleExcluirDespesa}
             onIrParaScan={() => setTabAtiva('scan')}
           />

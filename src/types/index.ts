@@ -70,6 +70,18 @@ export interface ItemDespesa {
   pesos?: Record<string, number>; // opcional: cotas/pesos por participante (ex.: refeições, diárias)
 }
 
+export interface PagamentoParcialDespesa {
+  id: string;
+  pagador_id: string; // quem efetuou este pagamento parcial ao fornecedor (ex.: responsável pelo caixa)
+  valor: number; // > 0
+  data: string; // YYYY-MM-DD
+  forma_pagamento: FormaPagamento;
+  observacoes?: string;
+  anexos?: AnexoArquivo[];
+  quitando_participante_id?: string; // quando o participante pagou a própria cota diretamente ao fornecedor
+  created_at: string;
+}
+
 export interface Despesa {
   id: string;
   evento_id: string;
@@ -84,6 +96,7 @@ export interface Despesa {
   foto_comprovante?: string; // legado: DataURL único (retrocompatibilidade)
   comprovante_nome?: string; // legado: nome do arquivo único
   anexos?: AnexoArquivo[]; // múltiplos anexos: cupons (várias fotos), comprovante PIX, PDFs
+  pagamentos_parciais?: PagamentoParcialDespesa[]; // pagamentos parciais/sinais feitos ao fornecedor
   itens: ItemDespesa[];
   created_at: string;
   updated_at: string;

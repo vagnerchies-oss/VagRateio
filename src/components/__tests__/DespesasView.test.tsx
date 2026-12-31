@@ -237,4 +237,75 @@ describe('DespesasView - despesas pendentes', () => {
       expect(props.onMarcarDespesaPaga).toHaveBeenCalledWith(despesas[1], true);
     });
   });
+
+  it('permite abrir o modal para anexar comprovante individual de quem já pagou', () => {
+    const adParcial: Adiantamento = {
+      id: 'ad-ana',
+      evento_id: 'ev1',
+      origem_id: 'p1',
+      destino_id: 'p2',
+      valor: 100,
+      data: '2026-12-29',
+      forma_pagamento: 'PIX',
+      despesa_id: 'd2',
+      observacoes: 'Ref.: Camisetas',
+      created_at: '2026-12-29T11:30:00Z',
+    };
+    const onSalvarAdiantamento = vi.fn().mockResolvedValue(undefined);
+
+    renderView({ adiantamentos: [adParcial], onSalvarAdiantamento });
+
+    fireEvent.click(screen.getByText('Camisetas'));
+    fireEvent.click(screen.getByRole('button', { name: /Quem já pagou \(1\/2\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Anexar comprovante de Ana' }));
+
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('Comprovante — Ana')).toBeTruthy();
+  });
+
+  it('pede confirmação ao desfazer pagamento individual que possui comprovante anexado', async () => {
+    const adComAnexo: Adiantamento = {
+      id: 'ad-ana-anexo',
+      evento_id: 'ev1',
+      origem_id: 'p1',
+      destino_id: 'p2',
+      valor: 100,
+      data: '2026-12-29',
+      forma_pagamento: 'PIX',
+      despesa_id: 'd2',
+      observacoes: 'Ref.: Camisetas',
+      anexos: [
+        {
+          id: 'ax1',
+          data_url: 'data:image/jpeg;base64,/9j/',
+          nome: 'pix-ana.jpg',
+          tipo: 'comprovante_pix',
+        },
+      ],
+      created_at: '2026-12-29T11:30:00Z',
+    };
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { props } = renderView({ adiantamentos: [adComAnexo] });
+
+    fireEvent.click(screen.getByText('Camisetas'));
+    fireEvent.click(screen.getByRole('button', { name: /Quem já pagou \(1\/2\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer pagamento de Ana' }));
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    expect(props.onTogglePagamentoParcial).not.toHaveBeenCalled();
+
+    confirmSpy.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Desfazer pagamento de Ana' }));
+    await waitFor(() => {
+      expect(props.onTogglePagamentoParcial).toHaveBeenCalledWith(
+        despesas[1],
+        'p1',
+        100,
+        'p2',
+        true,
+        adComAnexo
+      );
+    });
+    confirmSpy.mockRestore();
+  });
 });

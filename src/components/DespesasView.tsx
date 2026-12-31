@@ -9,18 +9,32 @@ import {
   FileText,
   Image as ImageIcon,
   Lock,
+  Paperclip,
   Pencil,
   Plus,
   Trash2,
   Users,
   Wallet,
 } from 'lucide-react';
-import type { Adiantamento, Despesa, Participante } from '../types';
+import type {
+  Adiantamento,
+  AnexoArquivo,
+  Despesa,
+  PagamentoParcialDespesa,
+  Participante,
+} from '../types';
 import { CATEGORIAS_EVENTO, obterCorCategoria } from '../lib/categories';
-import { formatarDataBR } from '../lib/date';
-import { isPdfDataUrl, labelTipoAnexo, obterAnexosDespesa } from '../lib/image';
+import { formatarDataBR, obterDataLocalHoje } from '../lib/date';
+import {
+  isPdfDataUrl,
+  labelTipoAnexo,
+  obterAnexosAdiantamento,
+  obterAnexosDespesa,
+} from '../lib/image';
 import { deCentavos, formatarBRL } from '../lib/money';
 import { calcularCotasDespesa } from '../lib/split';
+import { gerarId } from '../lib/storage';
+import { AnexosEditor } from './AnexosEditor';
 import { ComprovanteViewerModal } from './ComprovanteViewerModal';
 
 interface DespesasViewProps {
@@ -39,6 +53,8 @@ interface DespesasViewProps {
     jaPago: boolean,
     adiantamentoExistente?: Adiantamento
   ) => Promise<void>;
+  onSalvarAdiantamento?: (adiantamento: Adiantamento) => Promise<void>;
+  onSalvarDespesa?: (despesa: Despesa) => Promise<void>;
   onExcluirDespesa: (despesaId: string) => Promise<void>;
   onIrParaScan: () => void;
 }
@@ -52,6 +68,8 @@ export function DespesasView({
   onEditarDespesa,
   onMarcarDespesaPaga,
   onTogglePagamentoParcial,
+  onSalvarAdiantamento,
+  onSalvarDespesa,
   onExcluirDespesa,
   onIrParaScan,
 }: DespesasViewProps) {
@@ -71,6 +89,19 @@ export function DespesasView({
     qtdParciais: number;
     totalParciais: number;
   } | null>(null);
+  const [anexoParcialModal, setAnexoParcialModal] = useState<{
+    adiantamento: Adiantamento;
+    despesaNome: string;
+    nomePessoa: string;
+    anexos: AnexoArquivo[];
+  } | null>(null);
+  const [anexoDiretoModal, setAnexoDiretoModal] = useState<{
+    despesa: Despesa;
+    pagamento: PagamentoParcialDespesa;
+    nomePessoa: string;
+    anexos: AnexoArquivo[];
+  } | null>(null);
+  const [salvandoAnexoParcial, setSalvandoAnexoParcial] = useState(false);
 
   const mapaNome = useMemo(
     () => new Map(participantes.map((p) => [p.id, p.nome])),
@@ -221,15 +252,18 @@ export function DespesasView({
                 const pagamentosVinculados = ehPendente
                   ? adiantamentos.filter((a) => a.despesa_id === d.id)
                   : [];
+                const parciaisDiretosFornecedor = ehPendente
+                  ? (d.pagamentos_parciais ?? []).filter((pp) => Boolean(pp.quitando_participante_id))
+                  : [];
+                const pessoaJaPagou = (pid: string) =>
+                  pagamentosVinculados.some((a) => a.origem_id === pid) ||
+                  parciaisDiretosFornecedor.some((pp) => pp.quitando_participante_id === pid);
                 const totalParticipantesCota = cotasDespesa.size;
                 const qtdPagosParcial = Array.from(cotasDespesa.keys()).filter((pid) =>
-                  pagamentosVinculados.some((a) => a.origem_id === pid)
+                  pessoaJaPagou(pid)
                 ).length;
                 const valorRecebidoCents = Array.from(cotasDespesa.entries()).reduce(
-                  (acc, [pid, cents]) =>
-                    pagamentosVinculados.some((a) => a.origem_id === pid)
-                      ? acc + cents
-                      : acc,
+                  (acc, [pid, cents]) => (pessoaJaPagou(pid) ? acc + cents : acc),
                   0
                 );
                 const totalDespesaCents = Array.from(cotasDespesa.values()).reduce(
@@ -237,6 +271,12 @@ export function DespesasView({
                   0
                 );
                 const anexosDespesa = obterAnexosDespesa(d);
+                const parciaisFornecedor = d.pagamentos_parciais ?? [];
+                const totalParcialFornecedor = parciaisFornecedor.reduce(
+                  (acc, pp) => acc + pp.valor,
+                  0
+                );
+                const faltaFornecedor = Math.max(0, d.valor_total - totalParcialFornecedor);
                 const pctRecebido =
                   totalDespesaCents > 0
                     ? Math.min(100, Math.round((valorRecebidoCents / totalDespesaCents) * 100))
@@ -260,6 +300,11 @@ export function DespesasView({
                           {ehPendente && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-semibold text-amber-300 shrink-0">
                               <Clock className="w-2.5 h-2.5" /> Pendente
+                            </span>
+                          )}
+                          {ehPendente && totalParcialFornecedor > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-semibold text-emerald-300 shrink-0 font-mono tabular-nums">
+                              Pago parcial: {formatarBRL(totalParcialFornecedor)} · Falta {formatarBRL(faltaFornecedor)}
                             </span>
                           )}
                           {ehPendente && qtdPagosParcial > 0 && (
@@ -383,6 +428,65 @@ export function DespesasView({
                           );
                         })}
 
+                        {parciaisFornecedor.length > 0 && (
+                          <div className="mt-2 pt-3 border-t border-slate-800/80 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-semibold text-emerald-300">
+                                Pagamentos parciais ao fornecedor ({parciaisFornecedor.length})
+                              </span>
+                              <span className="font-mono text-[11px] text-slate-300 tabular-nums">
+                                Pago: {formatarBRL(totalParcialFornecedor)}
+                                {ehPendente ? ` · Falta: ${formatarBRL(faltaFornecedor)}` : ''}
+                              </span>
+                            </div>
+                            <div className="space-y-1.5">
+                              {parciaisFornecedor.map((pp, idx) => (
+                                <div
+                                  key={pp.id}
+                                  className="rounded-xl bg-emerald-950/20 border border-emerald-500/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <span className="font-mono font-semibold text-emerald-200 tabular-nums">
+                                      {formatarBRL(pp.valor)}
+                                    </span>
+                                    <span className="ml-2 text-slate-300">
+                                      pago por{' '}
+                                      <strong className="text-white">
+                                        {mapaNome.get(pp.pagador_id) ?? '?'}
+                                      </strong>
+                                    </span>
+                                    <span className="block text-[10px] text-slate-400">
+                                      {formatarDataBR(pp.data)} · {pp.forma_pagamento}
+                                      {pp.observacoes ? ` · ${pp.observacoes}` : ''}
+                                    </span>
+                                  </div>
+                                  {(pp.anexos ?? []).length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {(pp.anexos ?? []).map((anexo, aIdx) => (
+                                        <button
+                                          key={anexo.id}
+                                          type="button"
+                                          onClick={() =>
+                                            setFotoModal({
+                                              src: anexo.data_url,
+                                              titulo: `${d.estabelecimento} — Pagamento parcial #${idx + 1} (${labelTipoAnexo(anexo.tipo)}${(pp.anexos ?? []).length > 1 ? ` ${aIdx + 1}` : ''})`,
+                                              nomeArquivo: anexo.nome,
+                                            })
+                                          }
+                                          className="px-2 py-1 rounded-lg bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-700/40 text-cyan-200 text-[10px] font-medium inline-flex items-center gap-1"
+                                        >
+                                          <Paperclip className="w-2.5 h-2.5" /> Comprovante
+                                          {(pp.anexos ?? []).length > 1 ? ` ${aIdx + 1}` : ''}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
                         {ehPendente && totalParticipantesCota > 0 && (() => {
                           const listaPagamentosAberta = Boolean(pagamentosAbertos[d.id]);
                           return (
@@ -436,10 +540,14 @@ export function DespesasView({
                                 const adExistente = pagamentosVinculados.find(
                                   (a) => a.origem_id === pid
                                 );
+                                const ppDiretoExistente = parciaisDiretosFornecedor.find(
+                                  (pp) => pp.quitando_participante_id === pid
+                                );
+                                const quitadoLinha = Boolean(adExistente || ppDiretoExistente);
                                 const chaveDestino = `${d.id}-${pid}`;
                                 const destinoSelecionado =
-                                  d.pagador_id ||
                                   destinoEscolhido[chaveDestino] ||
+                                  d.pagador_id ||
                                   participantes[0]?.id ||
                                   '';
 
@@ -447,7 +555,7 @@ export function DespesasView({
                                   <div
                                     key={pid}
                                     className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
-                                      adExistente
+                                      quitadoLinha
                                         ? 'bg-teal-950/25 border-teal-500/30'
                                         : 'bg-slate-900/70 border-slate-800'
                                     }`}
@@ -463,52 +571,189 @@ export function DespesasView({
                                           {mapaNome.get(adExistente.destino_id) ?? '?'}
                                         </span>
                                       )}
+                                      {!adExistente && ppDiretoExistente && (
+                                        <span className="ml-2 inline-flex items-center gap-0.5 text-[10px] text-emerald-300 font-semibold">
+                                          <Check className="w-3 h-3" /> Pago direto ao fornecedor
+                                        </span>
+                                      )}
+                                      {adExistente &&
+                                        obterAnexosAdiantamento(adExistente).length > 0 && (
+                                          <span className="ml-2 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-semibold text-cyan-300">
+                                            <Paperclip className="w-2.5 h-2.5" />{' '}
+                                            {obterAnexosAdiantamento(adExistente).length}
+                                          </span>
+                                        )}
+                                      {!adExistente &&
+                                        ppDiretoExistente &&
+                                        (ppDiretoExistente.anexos ?? []).length > 0 && (
+                                          <span className="ml-2 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-semibold text-cyan-300">
+                                            <Paperclip className="w-2.5 h-2.5" />{' '}
+                                            {(ppDiretoExistente.anexos ?? []).length}
+                                          </span>
+                                        )}
                                     </div>
 
                                     {!encerrado && (
-                                      <div className="flex items-center gap-1.5 shrink-0">
+                                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                                         {adExistente ? (
-                                          <button
-                                            type="button"
-                                            onClick={async () => {
-                                              await onTogglePagamentoParcial(
-                                                d,
-                                                pid,
-                                                valorCota,
-                                                adExistente.destino_id,
-                                                true,
-                                                adExistente
-                                              );
-                                            }}
-                                            aria-label={`Desfazer pagamento de ${nomePessoa}`}
-                                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-700/50 text-slate-300 hover:text-rose-300 text-[11px] font-medium"
-                                          >
-                                            Desfazer
-                                          </button>
-                                        ) : (
                                           <>
-                                            {!d.pagador_id && (
-                                              <select
-                                                value={destinoSelecionado}
-                                                onChange={(e) =>
-                                                  setDestinoEscolhido((prev) => ({
-                                                    ...prev,
-                                                    [chaveDestino]: e.target.value,
-                                                  }))
+                                            {onSalvarAdiantamento && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setAnexoParcialModal({
+                                                    adiantamento: adExistente,
+                                                    despesaNome: d.estabelecimento,
+                                                    nomePessoa,
+                                                    anexos: obterAnexosAdiantamento(adExistente),
+                                                  })
                                                 }
-                                                aria-label={`Quem recebeu o pagamento de ${nomePessoa}`}
-                                                className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-slate-200"
+                                                aria-label={`Anexar comprovante de ${nomePessoa}`}
+                                                className="px-2.5 py-1 rounded-lg bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-700/40 text-cyan-200 text-[11px] font-medium inline-flex items-center gap-1"
                                               >
-                                                {participantes.map((p) => (
-                                                  <option key={p.id} value={p.id}>
-                                                    p/ {p.nome}
-                                                  </option>
-                                                ))}
-                                              </select>
+                                                <Paperclip className="w-3 h-3" />
+                                                {obterAnexosAdiantamento(adExistente).length > 0
+                                                  ? `Comprovante (${obterAnexosAdiantamento(adExistente).length})`
+                                                  : 'Comprovante'}
+                                              </button>
                                             )}
                                             <button
                                               type="button"
                                               onClick={async () => {
+                                                const qtdAnexos =
+                                                  obterAnexosAdiantamento(adExistente).length;
+                                                if (
+                                                  qtdAnexos > 0 &&
+                                                  !window.confirm(
+                                                    `O pagamento de ${nomePessoa} possui ${qtdAnexos} comprovante(s) anexado(s) que também será(ão) excluído(s) do sistema.\n\nDeseja desfazer mesmo assim?`
+                                                  )
+                                                ) {
+                                                  return;
+                                                }
+                                                await onTogglePagamentoParcial(
+                                                  d,
+                                                  pid,
+                                                  valorCota,
+                                                  adExistente.destino_id,
+                                                  true,
+                                                  adExistente
+                                                );
+                                              }}
+                                              aria-label={`Desfazer pagamento de ${nomePessoa}`}
+                                              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-700/50 text-slate-300 hover:text-rose-300 text-[11px] font-medium"
+                                            >
+                                              Desfazer
+                                            </button>
+                                          </>
+                                        ) : ppDiretoExistente ? (
+                                          <>
+                                            {onSalvarDespesa && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setAnexoDiretoModal({
+                                                    despesa: d,
+                                                    pagamento: ppDiretoExistente,
+                                                    nomePessoa,
+                                                    anexos: ppDiretoExistente.anexos ?? [],
+                                                  })
+                                                }
+                                                aria-label={`Anexar comprovante de ${nomePessoa}`}
+                                                className="px-2.5 py-1 rounded-lg bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-700/40 text-cyan-200 text-[11px] font-medium inline-flex items-center gap-1"
+                                              >
+                                                <Paperclip className="w-3 h-3" />
+                                                {(ppDiretoExistente.anexos ?? []).length > 0
+                                                  ? `Comprovante (${(ppDiretoExistente.anexos ?? []).length})`
+                                                  : 'Comprovante'}
+                                              </button>
+                                            )}
+                                            {onSalvarDespesa && (
+                                              <button
+                                                type="button"
+                                                onClick={async () => {
+                                                  const qtdAnexos = (ppDiretoExistente.anexos ?? []).length;
+                                                  if (
+                                                    qtdAnexos > 0 &&
+                                                    !window.confirm(
+                                                      `O pagamento direto de ${nomePessoa} ao fornecedor possui ${qtdAnexos} comprovante(s) anexado(s) que também será(ão) excluído(s) do sistema.\n\nDeseja desfazer mesmo assim?`
+                                                    )
+                                                  ) {
+                                                    return;
+                                                  }
+                                                  const restantes = (d.pagamentos_parciais ?? []).filter(
+                                                    (pp) => pp.id !== ppDiretoExistente.id
+                                                  );
+                                                  await onSalvarDespesa({
+                                                    ...d,
+                                                    pagamentos_parciais:
+                                                      restantes.length > 0 ? restantes : undefined,
+                                                    updated_at: new Date().toISOString(),
+                                                  });
+                                                }}
+                                                aria-label={`Desfazer pagamento de ${nomePessoa}`}
+                                                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-950/50 border border-slate-700 hover:border-rose-700/50 text-slate-300 hover:text-rose-300 text-[11px] font-medium"
+                                              >
+                                                Desfazer
+                                              </button>
+                                            )}
+                                          </>
+                                        ) : (
+                                          <>
+                                            <select
+                                              value={destinoSelecionado}
+                                              onChange={(e) =>
+                                                setDestinoEscolhido((prev) => ({
+                                                  ...prev,
+                                                  [chaveDestino]: e.target.value,
+                                                }))
+                                              }
+                                              aria-label={`Quem recebeu o pagamento de ${nomePessoa}`}
+                                              className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-slate-200"
+                                            >
+                                              {d.pagador_id ? (
+                                                <option value={d.pagador_id}>
+                                                  p/ {mapaNome.get(d.pagador_id) ?? 'Responsável'}
+                                                </option>
+                                              ) : (
+                                                participantes.map((p) => (
+                                                  <option key={p.id} value={p.id}>
+                                                    p/ {p.nome}
+                                                  </option>
+                                                ))
+                                              )}
+                                              {onSalvarDespesa && (
+                                                <option value="__fornecedor__">
+                                                  Direto ao fornecedor
+                                                </option>
+                                              )}
+                                            </select>
+                                            <button
+                                              type="button"
+                                              onClick={async () => {
+                                                if (
+                                                  destinoSelecionado === '__fornecedor__' &&
+                                                  onSalvarDespesa
+                                                ) {
+                                                  const novoPagamento: PagamentoParcialDespesa = {
+                                                    id: gerarId(),
+                                                    pagador_id: pid,
+                                                    valor: valorCota,
+                                                    data: obterDataLocalHoje(),
+                                                    forma_pagamento: 'PIX',
+                                                    observacoes: `Cota de ${nomePessoa} paga direto ao fornecedor`,
+                                                    quitando_participante_id: pid,
+                                                    created_at: new Date().toISOString(),
+                                                  };
+                                                  await onSalvarDespesa({
+                                                    ...d,
+                                                    pagamentos_parciais: [
+                                                      ...(d.pagamentos_parciais ?? []),
+                                                      novoPagamento,
+                                                    ],
+                                                    updated_at: new Date().toISOString(),
+                                                  });
+                                                  return;
+                                                }
                                                 await onTogglePagamentoParcial(
                                                   d,
                                                   pid,
@@ -696,6 +941,160 @@ export function DespesasView({
                 className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white"
               >
                 Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {anexoParcialModal && onSalvarAdiantamento && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !salvandoAnexoParcial && setAnexoParcialModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-anexo-parcial-titulo"
+            className="w-full max-w-md rounded-2xl bg-[#0c131f] border border-slate-700 p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3
+                id="modal-anexo-parcial-titulo"
+                className="text-base font-bold text-white"
+              >
+                Comprovante — {anexoParcialModal.nomePessoa}
+              </h3>
+              <p className="text-xs text-slate-400">
+                {anexoParcialModal.despesaNome} ·{' '}
+                <span className="font-mono text-teal-300">
+                  {formatarBRL(anexoParcialModal.adiantamento.valor)}
+                </span>{' '}
+                (pago p/ {mapaNome.get(anexoParcialModal.adiantamento.destino_id) ?? '?'})
+              </p>
+            </div>
+
+            <AnexosEditor
+              anexos={anexoParcialModal.anexos}
+              onChange={(novos) =>
+                setAnexoParcialModal((prev) => (prev ? { ...prev, anexos: novos } : null))
+              }
+              tituloObjeto={`${anexoParcialModal.despesaNome} — ${anexoParcialModal.nomePessoa}`}
+              tipoPadrao="comprovante_pix"
+              label="Comprovante do PIX / pagamento individual (imagem ou PDF)"
+              corDestaque="teal"
+            />
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={salvandoAnexoParcial}
+                onClick={() => setAnexoParcialModal(null)}
+                className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={salvandoAnexoParcial}
+                onClick={async () => {
+                  const { adiantamento, anexos } = anexoParcialModal;
+                  setSalvandoAnexoParcial(true);
+                  try {
+                    await onSalvarAdiantamento({
+                      ...adiantamento,
+                      anexos: anexos.length > 0 ? anexos : undefined,
+                      comprovante: undefined,
+                      comprovante_nome: undefined,
+                    });
+                    setAnexoParcialModal(null);
+                  } finally {
+                    setSalvandoAnexoParcial(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {salvandoAnexoParcial ? 'Salvando...' : 'Salvar comprovante'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {anexoDiretoModal && onSalvarDespesa && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !salvandoAnexoParcial && setAnexoDiretoModal(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-anexo-direto-titulo"
+            className="w-full max-w-md rounded-2xl bg-[#0c131f] border border-slate-700 p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3
+                id="modal-anexo-direto-titulo"
+                className="text-base font-bold text-white"
+              >
+                Comprovante — {anexoDiretoModal.nomePessoa}
+              </h3>
+              <p className="text-xs text-slate-400">
+                {anexoDiretoModal.despesa.estabelecimento} ·{' '}
+                <span className="font-mono text-emerald-300">
+                  {formatarBRL(anexoDiretoModal.pagamento.valor)}
+                </span>{' '}
+                (pago direto ao fornecedor)
+              </p>
+            </div>
+
+            <AnexosEditor
+              anexos={anexoDiretoModal.anexos}
+              onChange={(novos) =>
+                setAnexoDiretoModal((prev) => (prev ? { ...prev, anexos: novos } : null))
+              }
+              tituloObjeto={`${anexoDiretoModal.despesa.estabelecimento} — ${anexoDiretoModal.nomePessoa} (fornecedor)`}
+              tipoPadrao="comprovante_pix"
+              label="Comprovante do PIX pago direto ao fornecedor (imagem ou PDF)"
+              corDestaque="teal"
+            />
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={salvandoAnexoParcial}
+                onClick={() => setAnexoDiretoModal(null)}
+                className="px-3 py-1.5 rounded-lg text-xs text-slate-400 hover:text-white disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={salvandoAnexoParcial}
+                onClick={async () => {
+                  const { despesa, pagamento, anexos } = anexoDiretoModal;
+                  setSalvandoAnexoParcial(true);
+                  try {
+                    const atualizados = (despesa.pagamentos_parciais ?? []).map((pp) =>
+                      pp.id === pagamento.id
+                        ? { ...pp, anexos: anexos.length > 0 ? anexos : undefined }
+                        : pp
+                    );
+                    await onSalvarDespesa({
+                      ...despesa,
+                      pagamentos_parciais: atualizados,
+                      updated_at: new Date().toISOString(),
+                    });
+                    setAnexoDiretoModal(null);
+                  } finally {
+                    setSalvandoAnexoParcial(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {salvandoAnexoParcial ? 'Salvando...' : 'Salvar comprovante'}
               </button>
             </div>
           </div>

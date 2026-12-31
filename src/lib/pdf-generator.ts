@@ -112,14 +112,15 @@ interface ItemComprovantePdf {
 function coletarItensComprovante(
   despesas: Despesa[],
   adiantamentos: Adiantamento[],
-  mapaNome: Map<string, string>
+  mapaNome: Map<string, string>,
+  incluirAnexosResponsavel: boolean = false
 ): ItemComprovantePdf[] {
   return [
     ...despesas.flatMap((d) => {
       const anexos = obterAnexosDespesa(d);
       const pagador = d.pagador_id ? mapaNome.get(d.pagador_id) ?? '?' : 'A definir';
       const statusLabel = d.status === 'pendente' ? 'Pendente' : 'Paga';
-      return anexos.map((anexo, idx) => {
+      const anexosDespesa = anexos.map((anexo, idx) => {
         const tipoLabel = labelTipoAnexo(anexo.tipo);
         const sufixoParte = anexos.length > 1 ? ` (${idx + 1}/${anexos.length})` : '';
         return {
@@ -129,23 +130,42 @@ function coletarItensComprovante(
           nomeArquivo: anexo.nome,
         };
       });
-    }),
-    ...adiantamentos.flatMap((a) => {
-      const anexos = obterAnexosAdiantamento(a);
-      const origem = mapaNome.get(a.origem_id) ?? '?';
-      const destino = mapaNome.get(a.destino_id) ?? '?';
-      const statusLabel = a.status === 'previsto' ? 'Previsto' : 'Confirmado';
-      return anexos.map((anexo, idx) => {
-        const tipoLabel = labelTipoAnexo(anexo.tipo);
-        const sufixoParte = anexos.length > 1 ? ` (${idx + 1}/${anexos.length})` : '';
-        return {
-          titulo: `Adiantamento: ${origem} -> ${destino} — ${tipoLabel}${sufixoParte}`,
-          subtitulo: `${formatarBRL(a.valor)}  ·  ${formatarDataBR(a.data)}  ·  ${statusLabel}  ·  ${a.forma_pagamento}${a.observacoes ? `  ·  ${a.observacoes}` : ''}  ·  Arquivo: ${anexo.nome}`,
-          dataUrl: anexo.data_url,
-          nomeArquivo: anexo.nome,
-        };
+      const anexosParciais = (d.pagamentos_parciais ?? []).flatMap((pp) => {
+        const lista = pp.anexos ?? [];
+        const ppPagador = mapaNome.get(pp.pagador_id) ?? '?';
+        return lista.map((anexo, idx) => {
+          const tipoLabel = labelTipoAnexo(anexo.tipo);
+          const sufixoParte = lista.length > 1 ? ` (${idx + 1}/${lista.length})` : '';
+          return {
+            titulo: `Pagamento parcial: ${d.estabelecimento} — ${tipoLabel}${sufixoParte}`,
+            subtitulo: `${formatarBRL(pp.valor)}  ·  ${formatarDataBR(pp.data)}  ·  Pago por: ${ppPagador}  ·  ${pp.forma_pagamento}${pp.observacoes ? `  ·  ${pp.observacoes}` : ''}  ·  Arquivo: ${anexo.nome}`,
+            dataUrl: anexo.data_url,
+            nomeArquivo: anexo.nome,
+          };
+        });
       });
+      return [...anexosDespesa, ...anexosParciais];
     }),
+    // Exclui comprovantes de pagamentos individuais feitos ao responsável (despesa_id preenchido);
+    // comprovantes pagos diretamente ao fornecedor entram acima via pagamentos_parciais.
+    ...adiantamentos
+      .filter((a) => incluirAnexosResponsavel || !a.despesa_id)
+      .flatMap((a) => {
+        const anexos = obterAnexosAdiantamento(a);
+        const origem = mapaNome.get(a.origem_id) ?? '?';
+        const destino = mapaNome.get(a.destino_id) ?? '?';
+        const statusLabel = a.status === 'previsto' ? 'Previsto' : 'Confirmado';
+        return anexos.map((anexo, idx) => {
+          const tipoLabel = labelTipoAnexo(anexo.tipo);
+          const sufixoParte = anexos.length > 1 ? ` (${idx + 1}/${anexos.length})` : '';
+          return {
+            titulo: `Adiantamento: ${origem} -> ${destino} — ${tipoLabel}${sufixoParte}`,
+            subtitulo: `${formatarBRL(a.valor)}  ·  ${formatarDataBR(a.data)}  ·  ${statusLabel}  ·  ${a.forma_pagamento}${a.observacoes ? `  ·  ${a.observacoes}` : ''}  ·  Arquivo: ${anexo.nome}`,
+            dataUrl: anexo.data_url,
+            nomeArquivo: anexo.nome,
+          };
+        });
+      }),
   ];
 }
 
@@ -290,6 +310,7 @@ export async function baixarRelatorioPdf(params: {
   filtroStatusCat?: 'todas' | 'pagas' | 'pendentes';
   filtroPessoaId?: string;
   incluirAnexos?: boolean;
+  incluirAnexosResponsavel?: boolean;
 }): Promise<void> {
   const {
     tipo,
@@ -301,6 +322,7 @@ export async function baixarRelatorioPdf(params: {
     filtroStatusCat = 'todas',
     filtroPessoaId = 'todas',
     incluirAnexos = false,
+    incluirAnexosResponsavel = false,
   } = params;
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -790,7 +812,12 @@ export async function baixarRelatorioPdf(params: {
   const anexosParaMesclar: ItemComprovantePdf[] = [];
 
   if (tipo === 'comprovantes') {
-    const itensComprovante = coletarItensComprovante(despesas, adiantamentos, mapaNome);
+    const itensComprovante = coletarItensComprovante(
+      despesas,
+      adiantamentos,
+      mapaNome,
+      incluirAnexosResponsavel
+    );
     if (itensComprovante.length === 0) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
@@ -809,7 +836,12 @@ export async function baixarRelatorioPdf(params: {
 
   // Anexos de comprovantes no Relatório Geral (quando marcado)
   if (tipo === 'geral' && incluirAnexos) {
-    const itensComprovante = coletarItensComprovante(despesas, adiantamentos, mapaNome);
+    const itensComprovante = coletarItensComprovante(
+      despesas,
+      adiantamentos,
+      mapaNome,
+      incluirAnexosResponsavel
+    );
     for (let idx = 0; idx < itensComprovante.length; idx++) {
       doc.addPage();
       const precisaMesclar = await renderizarAnexoNoJsPdf(doc, itensComprovante[idx], idx, largura, 16);
